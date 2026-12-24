@@ -19,7 +19,10 @@ import dev.brewkits.kmpworkmanager.persistence.ExecutionHistoryStore
 import dev.brewkits.kmpworkmanager.persistence.IosEventStore
 import dev.brewkits.kmpworkmanager.persistence.IosExecutionHistoryStore
 import dev.brewkits.kmpworkmanager.utils.Logger
+import dev.brewkits.kmpworkmanager.workers.builtins.BackgroundDownloadStateStore
+import dev.brewkits.kmpworkmanager.workers.builtins.IosBackgroundUrlSessionManager
 import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.launch
 
 /**
  * iOS service registry — the Koin-free replacement for the old `kmpWorkerModule()`.
@@ -137,6 +140,15 @@ internal class IosServiceRegistry(
     fun createEagerServices() {
         TaskEventManager.initialize(eventStore)
         KmpWorkManagerRuntime.setHistoryStore(executionHistoryStore)
+        // Off the init thread because it does file I/O. Order does not matter: the store
+        // serializes this with its writes, and entries written before the move are moved too.
+        appGroupIdentifier?.let { identifier ->
+            IosBackgroundUrlSessionManager.scope.launch {
+                runCatching { BackgroundDownloadStateStore.useAppGroup(identifier) }.onFailure {
+                    Logger.e("KmpWorkManager", "Background transfer state stays in private storage", it)
+                }
+            }
+        }
     }
 }
 

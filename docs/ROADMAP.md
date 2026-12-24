@@ -22,6 +22,8 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
   all their requests. Upload bodies are streamed, so `signBody = true` is rejected there.
 - ✅ **TLS pinning for background `URLSession` transfers** — `configurePinning()` now covers them.
   A transfer started with pins is rejected if the relaunched app has not configured any.
+- ✅ **Background-transfer state in the App Group container** — follows `appGroupIdentifier`, and
+  moves entries for transfers already in flight.
 - ✅ **iOS wake churn while a constraint is unmet** — see "Follow-up uncovered by the above"
   under v3.4.0.
 
@@ -608,11 +610,8 @@ v2.6 polishes the rough edges that surface during on-call.
   across all three, which is its own milestone, not a bolt-on. Until then: **one process runs
   the scheduler; other processes (widgets/extensions) may only read** from the shared
   container via their own `IosFileStorage(baseDirectory = ...)`.
-- ⚠️ Also unresolved: `BackgroundDownloadStateStore` (background-URLSession completion
-  tracking) is not wired to `appGroupIdentifier` — it always writes to the main app's private
-  Application Support directory. Combining this with the App Group storage above (so an
-  extension could see pending/complete background transfers, not just scheduled tasks) is
-  future work, not done in 3.4.0.
+- ✅ `BackgroundDownloadStateStore` (background-URLSession completion tracking) follows
+  `appGroupIdentifier` since 3.5.1, including transfers in flight at the time of the move.
 
 ### 4. Per-task QoS profiles
 - ⏳ Introduce `TaskQoSProfile` enum:

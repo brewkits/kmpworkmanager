@@ -136,14 +136,12 @@ Both `IosBackgroundDownloadConfig` and `IosBackgroundUploadConfig` accept a
 configures the underlying `NSURLSessionConfiguration` so a Share/Widget Extension in the
 same App Group can also observe or initiate transfers on that session.
 
-**This does not share the completion-tracking state.** `BackgroundDownloadStateStore` always
-writes its JSON file to the *main app's* Application Support directory
-(`<AppSupport>/dev.brewkits.kmpworkmanager/bg_url_session_state.json`) — it does not accept a
-custom `baseDirectory` and is unaffected by `KmpWorkManager.initialize(appGroupIdentifier = ...)`
-(see [`docs/IOS_APP_GROUP_STORAGE.md`](./IOS_APP_GROUP_STORAGE.md), which covers task/chain/
-progress storage only). An extension in the same App Group cannot read which transfers are
-pending or complete today — `sharedContainerIdentifier` only lets it *share the transport*
-(observe/initiate `NSURLSessionTask`s on the session), not the app's bookkeeping of them.
+**It does not share the library's record of those transfers.** That follows
+`KmpWorkManager.initialize(appGroupIdentifier = ...)` instead (v3.5.1+): with it set, the state
+file moves into the App Group container, including entries for transfers already in flight, and
+later launches find it there even before `initialize` runs. Without it, the file stays in the
+main app's Application Support directory. See
+[`docs/IOS_APP_GROUP_STORAGE.md`](./IOS_APP_GROUP_STORAGE.md).
 
 ## TLS pinning (v3.5.1+)
 

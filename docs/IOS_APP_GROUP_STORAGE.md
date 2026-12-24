@@ -44,11 +44,10 @@ above the file-coordination layer are in-memory and process-local:
 - The dynamic queue's size counters (`AtomicInt`) — enforce `MAX_QUEUE_SIZE` only within one
   process; two processes each independently checking their own counter can jointly exceed it.
 - `BackgroundDownloadStateStore`'s in-memory cache (used by
-  [`IosBackgroundUrlSessionManager`](./IOS_BACKGROUND_URL_SESSION.md)) — separately, this store
-  is **not** wired to `appGroupIdentifier` at all; it always writes to the main app's private
-  Application Support directory regardless of this setting.
+  [`IosBackgroundUrlSessionManager`](./IOS_BACKGROUND_URL_SESSION.md)) — the store itself lives in
+  the container since v3.5.1, but only the process running the transfers may write it.
 - `IosEventStore`/`IosExecutionHistoryStore` — backing `TaskEventBus` replay and
-  `getExecutionHistory()` — are **also not** wired to `appGroupIdentifier`. Both always resolve
+  `getExecutionHistory()` — are **not** wired to `appGroupIdentifier`. Both always resolve
   their own `NSApplicationSupportDirectory` path, independent of the shared `IosFileStorage`
   described above. An extension cannot read execution history through this setting.
 
