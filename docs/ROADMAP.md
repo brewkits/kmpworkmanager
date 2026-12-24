@@ -7,6 +7,33 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
 
 ---
 
+## v3.5.1 — remaining open items — 🚧 in progress
+
+- ✅ **iOS TLS pinning for RSA keys** — 3.5.0 prepended a wrong SubjectPublicKeyInfo header for
+  RSA-2048 and had none for RSA-3072, so a correctly pinned host using either key refused every
+  connection. It failed closed: nothing was wrongly accepted. All supported key types are now
+  checked against openssl vectors (`TlsPinningSpkiTest`).
+- ✅ **iOS backup pins** — a pin now matches any certificate in the chain the system built, as on
+  Android, so pinning the intermediate CA works as the backup `CertificatePin` recommends.
+
+---
+
+## v3.5.0 — hardening — ✅ shipped (2026-09-10)
+
+- ✅ **`IosFileStorage` split, stages 0b–4** — chain progress, task metadata, chain
+  definitions, maintenance and the chain queue each live in their own store under
+  `background/data/storage/`. `IosFileStorage` remains as a public façade; removing it is
+  stage 5 and needs a major version. See the v2.6-deferred entry below.
+- ✅ **Opt-in TLS certificate pinning** — `HttpClientProvider.configurePinning()`, Android and
+  iOS, for the workers in `kmpworkmanager-http`. Background `URLSession` transfers are **not**
+  covered; that half is still open (see below).
+- ✅ **Exact alarms appear in execution history** (Android) and **`kmpworker-testing`** is
+  published as its own artifact.
+
+Full list in [`CHANGELOG.md`](../CHANGELOG.md).
+
+---
+
 ## v3.4.0 — Jetpack WorkManager parity — ✅ shipped
 
 Four features native WorkManager users expect, implemented on **both** platforms:
@@ -441,12 +468,14 @@ source; all are fixed in v2.5.0 before publish:
 
 ### Tracked but deferred to 2.6 (v2.5 stretch ↛ not shipped)
 
-- 🚧 `IosFileStorage` SRP split — stage 0 design lock-in
-  (`docs/internal/IOS_FILE_STORAGE_SPLIT.md`) + `storage/BaseDirectory.kt`
-  scaffold committed; per-store extraction across stages 1–5 still pending.
-- ⏳ `IosBackgroundDownloadWorker` polish — authentication challenges, TLS
-  pinning hook. **Upload variant and `sharedContainerIdentifier` landing in the
-  "Ultra 1+2+3" pass** — see `IosBackgroundUploadWorker` below once shipped.
+- 🚧 `IosFileStorage` SRP split — stages 0–4 ✅ shipped in 3.5.0. **Stage 5 still open**:
+  deprecate the façade's delegating members, move `ChainExecutor`, `NativeTaskScheduler` and
+  `IosBackgroundTaskHandler` onto the stores directly, then delete the façade. Breaking, so it
+  waits for a major version. See `docs/internal/IOS_FILE_STORAGE_SPLIT.md`.
+- ✅ `IosBackgroundUploadWorker` and `sharedContainerIdentifier` — shipped in 3.4.0.
+- ⏳ Background `URLSession` authentication challenges and TLS pinning —
+  `IosBackgroundUrlSessionManagerDelegate` implements no challenge callback, so the pins set
+  through `HttpClientProvider.configurePinning()` do not apply to background transfers.
 
 ---
 
@@ -529,8 +558,9 @@ v2.6 polishes the rough edges that surface during on-call.
   `protected open val`, with companion-object aliases (`FGS_DATA_SYNC`,
   `FGS_MEDIA_PROCESSING`, `FGS_CAMERA`, …). Coverage:
   `KmpHeavyWorkerFgsTypeTest`.
-- ⏳ Stretch: lint-style runtime check that the host manifest declares a
-  matching `<service android:foregroundServiceType=…>` entry.
+- ✅ Stretch: runtime check of the host manifest's `foregroundServiceType` — shipped via
+  [#82](https://github.com/brewkits/kmpworkmanager/issues/82)
+  (`KmpHeavyWorker.readManifestForegroundServiceType()`), as diagnostics only.
 
 ### 2. Threat model + SRE runbook
 - ⏳ `docs/THREAT_MODEL.md` — STRIDE table for the scheduler, persistence
@@ -551,7 +581,8 @@ v2.6 polishes the rough edges that surface during on-call.
 - ⚠️ **Scope limit (verified in code)**: this only relays progress while the app process is
   alive — `TaskProgressBus` is an in-memory `SharedFlow`, not persisted. It cannot update a
   Live Activity after the app is killed. Real post-kill updates need `BGContinuedProcessingTask`
-  (see §1 below), which isn't GA yet — don't build against this bridge expecting it to survive
+  (see v3.0 §1 below), which this library does not support yet — don't build against this
+  bridge expecting it to survive
   process death.
 
 ### 3b. App Group storage — ✅ read-only sharing shipped in 3.4.0, live sync not started
@@ -586,7 +617,7 @@ v2.6 polishes the rough edges that surface during on-call.
 - ⏳ Profile maps to `Constraints` + `TaskPriority` so existing API stays
   source-compatible.
 
-### 5. DI-agnostic init — 🚧 moved to its own milestone
+### 5. DI-agnostic init — ✅ shipped in 3.3.0
 Promoted out of v2.6 and rescoped after [discussion #66](https://github.com/brewkits/kmpworkmanager/discussions/66).
 See [v3.3 — DI-agnostic init](#v33--di-agnostic-init-koin-removal) below.
 
@@ -760,8 +791,10 @@ projects and warrant a major-version bump. None are scheduled — call this a
 
 ### 1. iOS 26 — `BGContinuedProcessingTask` support
 
-> **Status: ⏳ Planned — pending iOS 26 GM & Kotlin/Native binding availability.**
-> iOS 26 was announced at WWDC 2025. API is in Developer Beta; not stable until Q4 2026.
+> **Status: ⏳ Planned — needs a Kotlin upgrade here, and an iOS 26+ device to verify.**
+> The API is in the public iOS SDK, and Kotlin/Native binds it from 2.3.20 at the latest
+> (checked 2026-12-25 with `klib dump-metadata`: absent in 2.1.21, present in 2.3.20, 2.4.20
+> and 2.5.0). This project builds with 2.1.21.
 
 `BGContinuedProcessingTask` (new in `BackgroundTasks` framework, iOS 26) is the premier
 background API for **user-initiated, long-running jobs** — file exports, video transcoding,
@@ -788,15 +821,16 @@ bulk photo upload — that must complete even after the user backgrounds the app
 - **Not supported on iOS Simulator** — physical device required (same constraint as
   `IosBackgroundDownloadWorker`).
 
-**Blockers before implementation:**
-1. iOS 26 GM / public release (expected Q4 2026).
-2. Kotlin/Native interop headers for `BGContinuedProcessingTask` (will ship with
-   Kotlin 2.2+ native toolchain update targeting iOS 26 SDK).
-3. Verification that `BGTaskScheduler.shared.supportedResources` is queryable from
+**Before implementation:**
+1. ✅ iOS 26 public release.
+2. ⏳ Upgrade Kotlin from 2.1.21 to 2.3.20 or later, together with KSP, Compose and the
+   compile-testing dependencies. Raising it also raises the minimum Kotlin version for iOS
+   consumers of the published klibs, so it needs a release-note entry.
+3. ⏳ Verify that `BGTaskScheduler.shared.supportedResources` is queryable from
    Kotlin/Native without crashing on iOS < 26.
 
 ### 1. ChainExecutor → explicit state machine
-- 💭 The current `ChainExecutor` (1,505 lines) hides its lifecycle inside
+- 💭 The current `ChainExecutor` (2,034 lines at 3.5.0) hides its lifecycle inside
   imperative coroutine code; recovery from process death depends on subtle
   ordering of progress writes vs. step execution. A typed state machine
   (`enum ChainState { PENDING, EXECUTING_STEP(idx), AWAITING_RETRY(idx, until), … }`)

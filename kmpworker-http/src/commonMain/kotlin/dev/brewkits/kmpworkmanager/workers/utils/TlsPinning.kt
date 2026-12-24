@@ -33,6 +33,11 @@ import kotlin.concurrent.Volatile
  * not using yet — typically the intermediate CA, or a backup key held offline — and treat the
  * pin list as something that must be updated *before* a rotation, not after.
  *
+ * A pin matches any certificate in the validated chain, so an intermediate CA's pin works on
+ * both platforms. On iOS the supported keys are RSA 2048/3072/4096 (exponent 65537) and EC
+ * P-256/P-384; a certificate with any other key never matches, and the connection is rejected
+ * unless another certificate in the chain does.
+ *
  * Reaching the pinned host is also the only way to find out the pins are wrong, so verify
  * against a build that actually performs a request before shipping.
  *

@@ -5,15 +5,18 @@ package dev.brewkits.kmpworkmanager.workers.utils
 
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import dev.brewkits.kmpworkmanager.utils.Logger
-import kotlinx.cinterop.CValuesRef
-import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.convert
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
-import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.value
+import okio.ByteString
+import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.toByteString
+import platform.CoreFoundation.CFArrayGetCount
+import platform.CoreFoundation.CFArrayGetValueAtIndex
 import platform.CoreFoundation.CFDataGetBytePtr
 import platform.CoreFoundation.CFDataGetLength
 import platform.CoreFoundation.CFDataRef
@@ -21,8 +24,11 @@ import platform.CoreFoundation.CFErrorRefVar
 import platform.CoreFoundation.CFRelease
 import platform.Foundation.NSURLAuthenticationMethodServerTrust
 import platform.Foundation.serverTrust
+import platform.Security.SecCertificateCopyKey
+import platform.Security.SecCertificateRef
 import platform.Security.SecKeyCopyExternalRepresentation
-import platform.Security.SecTrustCopyKey
+import platform.Security.SecKeyRef
+import platform.Security.SecTrustCopyCertificateChain
 import platform.Security.SecTrustRef
 
 /**
@@ -40,44 +46,52 @@ internal enum class PinCheckResult { NOT_PINNED, MATCH, MISMATCH, UNSUPPORTED_KE
  * SubjectPublicKeyInfo**, which prefixes that key with an AlgorithmIdentifier. Hashing the raw
  * key produces a digest that matches nothing, so the header has to be restored before hashing.
  *
- * These four cover TLS server certificates in practice. Anything else is reported as
- * [PinCheckResult.UNSUPPORTED_KEY] and **rejected**, never waved through: a pinning check that
- * silently passes what it cannot verify is worse than no pinning, because the host believes it
- * is protected.
+ * Each value is the exact prefix `openssl pkey -pubout -outform DER` emits for that key type;
+ * `TlsPinningSpkiTest` checks every one against an openssl-computed pin. Do not edit one by
+ * hand: 3.5.0 shipped a wrong RSA-2048 header, and the only symptom was that a correctly
+ * pinned host refused every connection.
  */
-private val SPKI_HEADERS: Map<Pair<Boolean, Int>, ByteArray> = mapOf(
-    // (isRsa, keySizeBytes) -> header
-    (true to 256) to byteArrayOf(
-        0x30, 0x53.toByte(), 0x30, 0x0D, 0x06, 0x09, 0x2A, 0x86.toByte(), 0x48, 0x86.toByte(),
-        0xF7.toByte(), 0x0D, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x42, 0x00
-    ),
-    (true to 512) to byteArrayOf(
-        0x30, 0x82.toByte(), 0x02, 0x22, 0x30, 0x0D, 0x06, 0x09, 0x2A, 0x86.toByte(), 0x48,
-        0x86.toByte(), 0xF7.toByte(), 0x0D, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x82.toByte(),
-        0x02, 0x0F, 0x00
-    ),
-    (false to 65) to byteArrayOf(
-        0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2A, 0x86.toByte(), 0x48, 0xCE.toByte(), 0x3D,
-        0x02, 0x01, 0x06, 0x08, 0x2A, 0x86.toByte(), 0x48, 0xCE.toByte(), 0x3D, 0x03, 0x01,
-        0x07, 0x03, 0x42, 0x00
-    ),
-    (false to 97) to byteArrayOf(
-        0x30, 0x76, 0x30, 0x10, 0x06, 0x07, 0x2A, 0x86.toByte(), 0x48, 0xCE.toByte(), 0x3D,
-        0x02, 0x01, 0x06, 0x05, 0x2B, 0x81.toByte(), 0x04, 0x00, 0x22, 0x03, 0x62, 0x00
-    ),
-)
+private val RSA_2048_HEADER = "30820122300d06092a864886f70d01010105000382010f00".decodeHex()
+private val RSA_3072_HEADER = "308201a2300d06092a864886f70d01010105000382018f00".decodeHex()
+private val RSA_4096_HEADER = "30820222300d06092a864886f70d01010105000382020f00".decodeHex()
+private val EC_P256_HEADER = "3059301306072a8648ce3d020106082a8648ce3d030107034200".decodeHex()
+private val EC_P384_HEADER = "3076301006072a8648ce3d020106052b81040022036200".decodeHex()
 
-/** RSA-2048 raw keys are 270 bytes as returned; the map is keyed on the modulus size instead. */
-private fun rsaHeaderFor(rawSize: Int): ByteArray? = when {
-    rawSize in 260..280 -> SPKI_HEADERS[true to 256]   // RSA-2048
-    rawSize in 515..535 -> SPKI_HEADERS[true to 512]   // RSA-4096
-    else -> null
-}
+/** First byte of an uncompressed EC point; an RSA key is a DER SEQUENCE (0x30) instead. */
+private const val EC_UNCOMPRESSED_POINT: Byte = 0x04
 
-private fun ecHeaderFor(rawSize: Int): ByteArray? = when (rawSize) {
-    65 -> SPKI_HEADERS[false to 65]                     // P-256
-    97 -> SPKI_HEADERS[false to 97]                     // P-384
-    else -> null
+/**
+ * The header embeds the encoded key's length, so it is only valid for one exact raw size:
+ * 270 / 398 / 526 bytes for RSA with the universal public exponent 65537. An RSA key with
+ * another exponent has a different size and is unsupported, rather than hashed under a header
+ * that cannot describe it.
+ */
+private fun spkiHeaderFor(rawKey: ByteArray): ByteString? =
+    if (rawKey.firstOrNull() == EC_UNCOMPRESSED_POINT) {
+        when (rawKey.size) {
+            65 -> EC_P256_HEADER
+            97 -> EC_P384_HEADER
+            else -> null
+        }
+    } else {
+        when (rawKey.size) {
+            270 -> RSA_2048_HEADER
+            398 -> RSA_3072_HEADER
+            526 -> RSA_4096_HEADER
+            else -> null
+        }
+    }
+
+/**
+ * The `sha256/BASE64` pin for a raw public key as `SecKeyCopyExternalRepresentation` returns
+ * it, or `null` for a key type this file has no header for.
+ *
+ * `null` never means "accept": a pinning check that silently passes what it cannot verify is
+ * worse than no pinning, because the host believes it is protected.
+ */
+internal fun spkiPin(rawKey: ByteArray): String? {
+    val header = spkiHeaderFor(rawKey) ?: return null
+    return CertificatePin.PIN_PREFIX + (header.toByteArray() + rawKey).toByteString().sha256().base64()
 }
 
 /**
@@ -103,44 +117,63 @@ internal fun evaluatePinning(trust: SecTrustRef?, hostname: String): PinCheckRes
     // work: SecTrustEvaluateWithError returned false with a null error for a perfectly valid
     // chain, so a correctly pinned host was rejected outright.
     //
-    // Instead this only answers "does the leaf's public key match a configured pin", and the
-    // caller returns PerformDefaultHandling when it does. The OS then runs exactly the
+    // Instead this only answers "does a public key in the chain match a configured pin", and
+    // the caller returns PerformDefaultHandling when it does. The OS then runs exactly the
     // validation it would have run on an unpinned connection — expiry, hostname, revocation,
     // trust store — and the pin is a strictly additional gate in front of it. Less code, no
     // hand-rolled trust decisions, and pinning cannot weaken validation even if this function
     // is wrong.
-    val key = SecTrustCopyKey(trust) ?: return PinCheckResult.UNSUPPORTED_KEY
-    val rawKeyData: CFDataRef? = memScoped {
-        val err = alloc<CFErrorRefVar>()
-        val data = SecKeyCopyExternalRepresentation(key, err.ptr)
-        if (data == null && err.value != null) CFRelease(err.value)
-        data
-    }
-    CFRelease(key)
-    if (rawKeyData == null) return PinCheckResult.UNSUPPORTED_KEY
+    //
+    // Every certificate in the chain counts, not only the leaf, so an intermediate CA works as
+    // the backup pin that CertificatePin's KDoc recommends — the same rule OkHttp applies on
+    // Android. SecTrustCopyCertificateChain returns the path the system *built* from the leaf,
+    // not the list the server sent. That distinction is what makes this safe: a server cannot
+    // pass by attaching the pinned intermediate next to a leaf that intermediate never signed.
+    // TlsPinningSpkiTest pins that property.
+    val chainPins = chainSpkiPins(trust)
+    if (chainPins.any { it != null && it in pins }) return PinCheckResult.MATCH
 
-    val raw = cfDataToByteArray(rawKeyData)
-    CFRelease(rawKeyData)
+    // No match, and the leaf itself could not be hashed: say so, since the fix is different.
+    if (chainPins.firstOrNull() == null) return PinCheckResult.UNSUPPORTED_KEY
 
-    // EC keys start with 0x04 (uncompressed point); RSA keys are DER sequences (0x30).
-    val header = if (raw.isNotEmpty() && raw[0] == 0x04.toByte()) {
-        ecHeaderFor(raw.size)
-    } else {
-        rsaHeaderFor(raw.size)
-    } ?: return PinCheckResult.UNSUPPORTED_KEY
-
-    val computed = CertificatePin.PIN_PREFIX + (header + raw).toByteString().sha256().base64()
-    if (pins.any { it == computed }) return PinCheckResult.MATCH
-
-    // The computed pin is logged on mismatch and nowhere else. It is not a secret — it is the
-    // hash of a public key the server just presented — and without it the only way to work out
-    // why a pinned host stopped connecting is to reproduce the handshake by hand with openssl.
+    // The computed pins are logged on mismatch and nowhere else. They are not secret — each is
+    // the hash of a public key the server just presented — and without them the only way to
+    // work out why a pinned host stopped connecting is to reproduce the handshake with openssl.
     Logger.e(
         LogTags.WORKER,
-        "TLS pin mismatch for '$hostname': server presented $computed, configured " +
-            "${pins.joinToString()}. If the server key rotated, this is the value to add."
+        "TLS pin mismatch for '$hostname': chain (leaf first) is " +
+            "${chainPins.joinToString { it ?: "<unsupported key>" }}, configured " +
+            "${pins.joinToString()}. If the server key rotated, the first value is the one to add."
     )
     return PinCheckResult.MISMATCH
+}
+
+/** Pin of each certificate in the system-built chain, leaf first; `null` where unsupported. */
+private fun chainSpkiPins(trust: SecTrustRef): List<String?> {
+    val chain = SecTrustCopyCertificateChain(trust) ?: return emptyList()
+    try {
+        return (0 until CFArrayGetCount(chain).toInt()).map { index ->
+            // Borrowed from the array, which outlives this block — not released here.
+            val certificate: SecCertificateRef? =
+                CFArrayGetValueAtIndex(chain, index.convert())?.reinterpret()
+            val key = certificate?.let { SecCertificateCopyKey(it) }
+            val raw = key?.let { rawPublicKey(it) }
+            key?.let { CFRelease(it) }
+            raw?.let { spkiPin(it) }
+        }
+    } finally {
+        CFRelease(chain)
+    }
+}
+
+private fun rawPublicKey(key: SecKeyRef): ByteArray? = memScoped {
+    val err = alloc<CFErrorRefVar>()
+    val data = SecKeyCopyExternalRepresentation(key, err.ptr)
+    if (data == null) {
+        err.value?.let { CFRelease(it) }
+        return null
+    }
+    cfDataToByteArray(data).also { CFRelease(data) }
 }
 
 private fun cfDataToByteArray(data: CFDataRef): ByteArray {
