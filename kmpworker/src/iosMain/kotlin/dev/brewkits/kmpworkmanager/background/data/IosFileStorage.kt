@@ -60,11 +60,13 @@ internal data class DynamicQueueConstraintSummary(
     val chargingRequiredCount: Int,
     /**
      * Earliest epoch-ms the master dispatcher should be re-requested, derived from pending
-     * tasks' backoff floors ([DynamicTaskDispatcher.META_NEXT_RETRY_EARLIEST_MS]).
+     * tasks' floors: a retry backoff ([DynamicTaskDispatcher.META_NEXT_RETRY_EARLIEST_MS]) or
+     * a constraint recheck ([DynamicTaskDispatcher.META_CONSTRAINT_RECHECK_MS]), whichever of
+     * the two is later for that task.
      *
      * `null` means "now" — at least one pending task has no floor (or none are pending), so
      * the dispatcher should be woken as soon as possible rather than waiting out some other
-     * task's backoff. Only when EVERY pending task has an unexpired floor does this hold the
+     * task's wait. Only when EVERY pending task has an unexpired floor does this hold the
      * minimum of those floors, so the dispatcher isn't woken early just to find nothing
      * runnable and burn BGTask quota re-scheduling itself.
      */

@@ -305,10 +305,13 @@ object IosBackgroundTaskHandler {
             // preserving whatever attempt count already existed, unchanged.
             val rawMeta = meta.rawMeta ?: emptyMap()
             val reconstructedConstraints = reconstructConstraintsFromMetadata(rawMeta)
+            val nowMs = (NSDate().timeIntervalSince1970 * 1000).toLong()
+            val recheckDelayMs = DynamicTaskDispatcher.constraintRecheckDelayMs(rawMeta, nowMs)
             try {
                 scheduler.enqueue(
                     id = taskId,
-                    trigger = TaskTrigger.OneTime(0L),
+                    // Not 0: iOS would wake us straight back into the same unmet constraint.
+                    trigger = TaskTrigger.OneTime(recheckDelayMs),
                     workerClassName = meta.workerClassName,
                     constraints = reconstructedConstraints,
                     inputJson = meta.inputJson,
@@ -412,7 +415,7 @@ object IosBackgroundTaskHandler {
     // routes through on every retry/deferral re-submission. Without carrying it forward
     // explicitly, a Windowed task's deadline enforcement silently vanishes after its FIRST
     // retry — see [preserveFieldsLostByReenqueue].
-    private const val META_WINDOW_LATEST = "windowLatest"
+    internal const val META_WINDOW_LATEST = "windowLatest"
 
     /**
      * Re-submitting a one-time task via `scheduler.enqueue(...)` rebuilds its metadata from

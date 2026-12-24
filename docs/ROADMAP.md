@@ -20,6 +20,8 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
   `ParallelHttpUploadWorker` take `hmacSigning` / `tokenRefresh`, as `HttpRequestWorker` already
   did. Each parallel-download chunk is signed on its own; the parallel workers refresh once for
   all their requests. Upload bodies are streamed, so `signBody = true` is rejected there.
+- ✅ **iOS wake churn while a constraint is unmet** — see "Follow-up uncovered by the above"
+  under v3.4.0.
 
 ---
 
@@ -270,9 +272,12 @@ the task after 5 wakes), but it does burn BGTask quota while it lasts.
   all-or-nothing across the whole shared Master Dispatcher request, so a charging-required task
   sharing a queue with a non-charging one still relies on the opt-in-gated app-level check and
   still churns while unmet.
-- ⏳ **`requiresUnmeteredNetwork` half still open** — BGTaskScheduler has no Wi-Fi-only flag at
-  all, at any granularity, so there is no OS-level fix available the way there was for charging.
-  This half has no cheaper fix than periodic wakes.
+- ✅ **Everything else mitigated in 3.5.1** — BGTaskScheduler has no Wi-Fi-only flag at any
+  granularity, so periodic wakes are the only option for `requiresUnmeteredNetwork` and for
+  mixed charging queues. The dispatcher now asks to be woken 15 minutes after a constraint
+  deferral instead of immediately (sooner when a deadline is near). The wait does not gate
+  execution: a wake caused by any other task still runs the deferred one if its constraint is
+  met by then. No retry budget is spent.
 
 ---
 

@@ -123,6 +123,37 @@ public class DynamicTaskDispatcher(
          */
         internal const val META_NEXT_RETRY_EARLIEST_MS = "kmpNextRetryEarliestMs"
 
+        /**
+         * Task metadata key holding the epoch-ms time at which a task deferred by an unmet
+         * constraint is worth waking up for again.
+         *
+         * Unlike [META_NEXT_RETRY_EARLIEST_MS] this does **not** gate execution: if some other
+         * wake finds the constraint satisfied sooner, the task runs. It only stops the
+         * dispatcher from asking iOS to wake it immediately, find the constraint still unmet,
+         * and ask again.
+         */
+        // LIFECYCLE: overwritten on every constraint deferral; MUST be dropped once the task
+        //            actually runs (handleOneTimeResult), or a retry would inherit the wait.
+        //            Never carried into a re-enqueue — a fresh schedule starts without it.
+        internal const val META_CONSTRAINT_RECHECK_MS = "kmpConstraintRecheckMs"
+
+        /** Matches WorkManager's minimum periodic interval; iOS rarely wakes an app sooner. */
+        internal const val CONSTRAINT_RECHECK_DELAY_MS = 15 * 60 * 1000L
+
+        /**
+         * How long to wait before asking iOS to wake a constraint-deferred task again.
+         *
+         * A deadline closer than two full waits shortens the wait to half the time left, so
+         * the wait itself never costs a task its last chance to run.
+         */
+        internal fun constraintRecheckDelayMs(rawMeta: Map<String, String>?, nowMs: Long): Long {
+            val cutoffMs = listOfNotNull(
+                rawMeta?.get(META_DEADLINE_MS)?.toLongOrNull(),
+                rawMeta?.get(IosBackgroundTaskHandler.META_WINDOW_LATEST)?.toLongOrNull()
+            ).minOrNull() ?: return CONSTRAINT_RECHECK_DELAY_MS
+            return ((cutoffMs - nowMs) / 2).coerceIn(0L, CONSTRAINT_RECHECK_DELAY_MS)
+        }
+
         // Hard ceiling when the worker did not specify [WorkerResult.Retry.attemptCap] and
         // the caller set no Constraints.maxRetries. Mirrors WorkManager's default backoff
         // retry budget so behaviour matches the Android side. Same magnitude as
@@ -272,6 +303,13 @@ public class DynamicTaskDispatcher(
                     // DEFAULT_ATTEMPT_CAP dispatcher wakes) purely because the constraint kept
                     // being unmet, e.g. a Wi-Fi-only task during a long commute on cellular.
                     Logger.w(LogTags.SCHEDULER, "Dynamic task '$taskId' deferred — $violation")
+                    val nowMs = currentTimeMs()
+                    val recheckMs = nowMs + constraintRecheckDelayMs(meta.rawMeta, nowMs)
+                    fileStorage.saveTaskMetadata(
+                        taskId,
+                        meta.rawMeta.orEmpty() + (META_CONSTRAINT_RECHECK_MS to "$recheckMs"),
+                        periodic = false
+                    )
                     try {
                         fileStorage.enqueueTask(taskId)
                     } catch (e: IllegalStateException) {
@@ -428,6 +466,7 @@ public class DynamicTaskDispatcher(
         val hasExplicitBackoff = rawMeta.containsKey(META_BACKOFF_POLICY) || rawMeta.containsKey(META_BACKOFF_DELAY_MS)
         val updatedMeta = rawMeta.toMutableMap().apply {
             put(META_ATTEMPT_COUNT, nextAttempt.toString())
+            remove(META_CONSTRAINT_RECHECK_MS)
             if (hasExplicitBackoff) {
                 val backoffPolicy = rawMeta[META_BACKOFF_POLICY]
                     ?.let { runCatching { BackoffPolicy.valueOf(it) }.getOrNull() }
@@ -491,8 +530,8 @@ public class DynamicTaskDispatcher(
         // StandaloneConstraintGuard runtime check.
         val requiresCharging = summary.allRequireCharging
 
-        // If every pending task is still within its backoff window, honor the earliest of
-        // those floors instead of NSDate() (now) — otherwise the dispatcher wakes
+        // If every pending task is still within its backoff window or waiting for a constraint,
+        // honor the earliest of those floors instead of NSDate() (now) — otherwise the dispatcher wakes
         // immediately, finds nothing runnable (the backoff guard in executePendingTasks
         // re-queues without executing), and re-requests itself again, burning BGTask quota
         // for the whole backoff duration instead of actually waiting it out.

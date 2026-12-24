@@ -386,7 +386,10 @@ internal class ChainQueueRepository(
             if (meta?.get("requiresNetwork") == "true") networkCount++
             if (meta?.get("requiresCharging") == "true") chargingCount++
 
-            val floorMs = meta?.get(DynamicTaskDispatcher.META_NEXT_RETRY_EARLIEST_MS)?.toLongOrNull()
+            val floorMs = listOfNotNull(
+                meta?.get(DynamicTaskDispatcher.META_NEXT_RETRY_EARLIEST_MS)?.toLongOrNull(),
+                meta?.get(DynamicTaskDispatcher.META_CONSTRAINT_RECHECK_MS)?.toLongOrNull()
+            ).maxOrNull()
             if (floorMs == null) {
                 everyPendingHasFloor = false
             } else {
