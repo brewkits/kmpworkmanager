@@ -145,6 +145,19 @@ progress storage only). An extension in the same App Group cannot read which tra
 pending or complete today — `sharedContainerIdentifier` only lets it *share the transport*
 (observe/initiate `NSURLSessionTask`s on the session), not the app's bookkeeping of them.
 
+## TLS pinning (v3.5.1+)
+
+Pins set with `HttpClientProvider.configurePinning()` (from `kmpworkmanager-http`) also apply to
+background downloads and uploads. A pinned transfer whose server presents an unexpected key is
+cancelled and reported as a failure on `TaskEventBus`.
+
+Configure the pins on **every launch, before `handleBackgroundEvents`**. iOS can relaunch your
+app only to continue a transfer, and pins are not persisted. A transfer that was started while its
+host was pinned fails in that case instead of continuing unpinned; the log names the missing call.
+
+Without `kmpworkmanager-http`, implement `IosServerTrustGate` and assign it to
+`IosBackgroundUrlSessionManager.serverTrustGate`.
+
 ## Limits and gotchas
 
 | Behaviour | Notes |
@@ -154,7 +167,7 @@ pending or complete today — `sharedContainerIdentifier` only lets it *share th
 | Per-task timeout | The library forwards `timeoutMs` to `NSURLRequest.setTimeoutInterval`. The system daemon may extend it on its own retry path; treat it as a lower bound. |
 | Foreground / background priority | When the app is foreground, the system runs the session at normal priority. When background, the daemon applies its own throttling. |
 | File destination | Completed downloads land at the configured `savePath` via `NSFileManager.moveItemAtURL`. Any pre-existing file is removed first. |
-| Authentication challenges | Currently the library does not implement `urlSession(_:task:didReceive:completionHandler:)` — clients that need Basic / Digest / TLS pinning must provide credentials in headers or extend `IosBackgroundUrlSessionManager`. |
+| Authentication challenges | TLS pins set with `HttpClientProvider.configurePinning()` apply (v3.5.1+) — see [TLS pinning](#tls-pinning-v351). Every other challenge gets the system's default handling, so Basic / Digest credentials still have to go in `headers`. |
 
 ## Operational checklist
 
@@ -224,6 +237,5 @@ crashing on missing state.
 
 ## Status
 
-`IosBackgroundDownloadWorker` is experimental in v2.5. The single-direction download
-path is covered; uploads via background URL session, authentication challenges, and
-SSL pinning are tracked under v2.6 in [ROADMAP.md](./ROADMAP.md).
+`IosBackgroundDownloadWorker` and `IosBackgroundUploadWorker` are experimental. Downloads, uploads
+and TLS pinning are covered; see [ROADMAP.md](./ROADMAP.md) for what is not.

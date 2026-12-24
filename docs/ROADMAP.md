@@ -20,6 +20,8 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
   `ParallelHttpUploadWorker` take `hmacSigning` / `tokenRefresh`, as `HttpRequestWorker` already
   did. Each parallel-download chunk is signed on its own; the parallel workers refresh once for
   all their requests. Upload bodies are streamed, so `signBody = true` is rejected there.
+- ✅ **TLS pinning for background `URLSession` transfers** — `configurePinning()` now covers them.
+  A transfer started with pins is rejected if the relaunched app has not configured any.
 - ✅ **iOS wake churn while a constraint is unmet** — see "Follow-up uncovered by the above"
   under v3.4.0.
 
@@ -32,8 +34,8 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
   `background/data/storage/`. `IosFileStorage` remains as a public façade; removing it is
   stage 5 and needs a major version. See the v2.6-deferred entry below.
 - ✅ **Opt-in TLS certificate pinning** — `HttpClientProvider.configurePinning()`, Android and
-  iOS, for the workers in `kmpworkmanager-http`. Background `URLSession` transfers are **not**
-  covered; that half is still open (see below).
+  iOS, for the workers in `kmpworkmanager-http`. Background `URLSession` transfers followed in
+  3.5.1.
 - ✅ **Exact alarms appear in execution history** (Android) and **`kmpworker-testing`** is
   published as its own artifact.
 
@@ -480,9 +482,8 @@ source; all are fixed in v2.5.0 before publish:
   `IosBackgroundTaskHandler` onto the stores directly, then delete the façade. Breaking, so it
   waits for a major version. See `docs/internal/IOS_FILE_STORAGE_SPLIT.md`.
 - ✅ `IosBackgroundUploadWorker` and `sharedContainerIdentifier` — shipped in 3.4.0.
-- ⏳ Background `URLSession` authentication challenges and TLS pinning —
-  `IosBackgroundUrlSessionManagerDelegate` implements no challenge callback, so the pins set
-  through `HttpClientProvider.configurePinning()` do not apply to background transfers.
+- ✅ TLS pinning for background `URLSession` transfers — shipped in 3.5.1. Other challenge types
+  keep the system's default handling.
 
 ---
 

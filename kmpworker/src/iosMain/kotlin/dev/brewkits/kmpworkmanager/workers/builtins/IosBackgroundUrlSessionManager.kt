@@ -31,7 +31,10 @@ import platform.Foundation.NSFileManagerItemReplacementWithoutDeletingBackupItem
 import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSURL
+import platform.Foundation.NSURLAuthenticationChallenge
+import platform.Foundation.NSURLCredential
 import platform.Foundation.NSURLSession
+import platform.Foundation.NSURLSessionAuthChallengeDisposition
 import platform.Foundation.NSURLSessionConfiguration
 import platform.Foundation.NSURLSessionDownloadDelegateProtocol
 import platform.Foundation.NSURLSessionDownloadTask
@@ -85,6 +88,20 @@ object IosBackgroundUrlSessionManager {
     internal val sessions: MutableMap<String, NSURLSession> = mutableMapOf()
     internal val completionHandlers: MutableMap<String, () -> Unit> = mutableMapOf()
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * Extra server-certificate check for background transfers, or `null` for none. Set by
+     * `HttpClientProvider.configurePinning` in `kmpworkmanager-http`.
+     *
+     * Set it at every app launch, before [handleBackgroundEvents]: it is not persisted, and iOS
+     * relaunches the app to continue a transfer. A transfer that was started while its host was
+     * pinned is rejected, not let through, if the gate is missing at that point.
+     */
+    @kotlin.concurrent.Volatile
+    public var serverTrustGate: IosServerTrustGate? = null
+
+    private fun isPinned(url: String): Boolean =
+        NSURL(string = url).host?.let { serverTrustGate?.isPinned(it) } == true
 
     /**
      * Maximum age of a persisted [BackgroundDownloadStateStore.Entry] before
@@ -174,6 +191,7 @@ object IosBackgroundUrlSessionManager {
                 workerName = workerName,
                 createdAtMs = (NSDate().timeIntervalSince1970() * 1000.0).toLong(),
                 transferType = BackgroundDownloadStateStore.TransferType.DOWNLOAD,
+                pinned = isPinned(config.url),
             )
         )
 
@@ -219,6 +237,7 @@ object IosBackgroundUrlSessionManager {
                 createdAtMs = (NSDate().timeIntervalSince1970() * 1000.0).toLong(),
                 transferType = BackgroundDownloadStateStore.TransferType.UPLOAD,
                 sourcePath = config.filePath,
+                pinned = isPinned(config.url),
             )
         )
 
@@ -386,6 +405,27 @@ internal class IosBackgroundUrlSessionManagerDelegate : NSObject(), NSURLSession
             IosBackgroundUrlSessionManager.scope.launch {
                 BackgroundDownloadStateStore.remove(sessionId, id)
             }
+        }
+    }
+
+    // The session-level variant is deliberately not implemented: without it, URLSession sends
+    // server-trust challenges here, where the task tells us which transfer is asking.
+    override fun URLSession(
+        session: NSURLSession,
+        task: NSURLSessionTask,
+        didReceiveChallenge: NSURLAuthenticationChallenge,
+        completionHandler: (NSURLSessionAuthChallengeDisposition, NSURLCredential?) -> Unit
+    ) {
+        val startedPinned = session.configuration.identifier
+            ?.let { BackgroundDownloadStateStore.getSync(it, task.taskIdentifier.toLong()) }
+            ?.pinned == true
+        // Literals because the platform constants do not type-check in the shared iOS metadata
+        // compilation: 1 = PerformDefaultHandling, 2 = CancelAuthenticationChallenge.
+        val gate = IosBackgroundUrlSessionManager.serverTrustGate
+        if (allowsBackgroundChallenge(didReceiveChallenge, gate, startedPinned)) {
+            completionHandler(1, null)
+        } else {
+            completionHandler(2, null)
         }
     }
 

@@ -60,6 +60,11 @@ object HttpClientProvider {
      * Read [CertificatePin] before using this. A wrong or un-rotated pin does not degrade
      * gracefully — it takes the app offline against that host, with no server-side remedy.
      *
+     * On iOS this also covers `IosBackgroundDownloadWorker` and `IosBackgroundUploadWorker`.
+     * Those transfers can outlive the process, so call this on **every** launch before
+     * `IosBackgroundUrlSessionManager.handleBackgroundEvents`: a transfer started with pins
+     * fails if the relaunched app has not configured any.
+     *
      * @param pins one entry per pinned hostname. Hosts absent from the list are not pinned.
      */
     public fun configurePinning(pins: List<CertificatePin>) {
@@ -67,6 +72,7 @@ object HttpClientProvider {
         // Discard any client built before this call — its engine captured the old (or absent)
         // pinning config at construction time and cannot be reconfigured in place.
         close()
+        onPinningConfigured()
     }
 
     /**
@@ -87,3 +93,6 @@ object HttpClientProvider {
  * Implemented via expect/actual for Android (OkHttp) and iOS (Darwin).
  */
 internal expect fun createPlatformHttpClient(): HttpClient
+
+/** Lets a platform apply the pins to connections the shared client does not make. */
+internal expect fun onPinningConfigured()

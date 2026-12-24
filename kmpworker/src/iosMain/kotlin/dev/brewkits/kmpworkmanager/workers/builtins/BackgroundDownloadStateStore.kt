@@ -92,6 +92,10 @@ internal object BackgroundDownloadStateStore {
         val transferType: TransferType = TransferType.DOWNLOAD,
         /** Source file path for an upload; unused (null) for a download. */
         val sourcePath: String? = null,
+        /** The host had TLS pins when this transfer was enqueued. `false` before 3.5.1. */
+        // LIFECYCLE: fixed at enqueue, never updated; dies with the entry. It records what the
+        //            transfer was promised, so changing pins later must not rewrite it.
+        val pinned: Boolean = false,
     ) {
         /** Stable composite key — see class KDoc. */
         val key: String get() = "$sessionIdentifier:$taskIdentifier"

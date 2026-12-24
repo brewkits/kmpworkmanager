@@ -483,6 +483,11 @@ abstract interface dev.brewkits.kmpworkmanager.utils/CustomLogger { // dev.brewk
     abstract fun log(dev.brewkits.kmpworkmanager.utils/Logger.Level, kotlin/String, kotlin/String, kotlin/Throwable?) // dev.brewkits.kmpworkmanager.utils/CustomLogger.log|log(dev.brewkits.kmpworkmanager.utils.Logger.Level;kotlin.String;kotlin.String;kotlin.Throwable?){}[0]
 }
 
+abstract interface dev.brewkits.kmpworkmanager.workers.builtins/IosServerTrustGate { // dev.brewkits.kmpworkmanager.workers.builtins/IosServerTrustGate|null[0]
+    abstract fun allows(platform.Foundation/NSURLAuthenticationChallenge): kotlin/Boolean // dev.brewkits.kmpworkmanager.workers.builtins/IosServerTrustGate.allows|allows(platform.Foundation.NSURLAuthenticationChallenge){}[0]
+    abstract fun isPinned(kotlin/String): kotlin/Boolean // dev.brewkits.kmpworkmanager.workers.builtins/IosServerTrustGate.isPinned|isPinned(kotlin.String){}[0]
+}
+
 sealed interface dev.brewkits.kmpworkmanager.background.domain/TaskTrigger { // dev.brewkits.kmpworkmanager.background.domain/TaskTrigger|null[0]
     final class ContentUri : dev.brewkits.kmpworkmanager.background.domain/TaskTrigger { // dev.brewkits.kmpworkmanager.background.domain/TaskTrigger.ContentUri|null[0]
         constructor <init>(kotlin/String, kotlin/Boolean = ...) // dev.brewkits.kmpworkmanager.background.domain/TaskTrigger.ContentUri.<init>|<init>(kotlin.String;kotlin.Boolean){}[0]
@@ -2312,6 +2317,10 @@ final object dev.brewkits.kmpworkmanager.utils/Logger { // dev.brewkits.kmpworkm
 }
 
 final object dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager { // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager|null[0]
+    final var serverTrustGate // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager.serverTrustGate|{}serverTrustGate[0]
+        final fun <get-serverTrustGate>(): dev.brewkits.kmpworkmanager.workers.builtins/IosServerTrustGate? // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager.serverTrustGate.<get-serverTrustGate>|<get-serverTrustGate>(){}[0]
+        final fun <set-serverTrustGate>(dev.brewkits.kmpworkmanager.workers.builtins/IosServerTrustGate?) // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager.serverTrustGate.<set-serverTrustGate>|<set-serverTrustGate>(dev.brewkits.kmpworkmanager.workers.builtins.IosServerTrustGate?){}[0]
+
     final fun handleBackgroundEvents(kotlin/String, kotlin/Function0<kotlin/Unit>) // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager.handleBackgroundEvents|handleBackgroundEvents(kotlin.String;kotlin.Function0<kotlin.Unit>){}[0]
     final suspend fun enqueueDownload(kotlin/String, dev.brewkits.kmpworkmanager.workers.config/IosBackgroundDownloadConfig): platform.Foundation/NSURLSessionDownloadTask // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager.enqueueDownload|enqueueDownload(kotlin.String;dev.brewkits.kmpworkmanager.workers.config.IosBackgroundDownloadConfig){}[0]
     final suspend fun enqueueUpload(kotlin/String, dev.brewkits.kmpworkmanager.workers.config/IosBackgroundUploadConfig): platform.Foundation/NSURLSessionUploadTask // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager.enqueueUpload|enqueueUpload(kotlin.String;dev.brewkits.kmpworkmanager.workers.config.IosBackgroundUploadConfig){}[0]

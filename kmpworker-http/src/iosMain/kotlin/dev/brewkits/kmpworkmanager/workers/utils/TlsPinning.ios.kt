@@ -5,6 +5,8 @@ package dev.brewkits.kmpworkmanager.workers.utils
 
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import dev.brewkits.kmpworkmanager.utils.Logger
+import dev.brewkits.kmpworkmanager.workers.builtins.IosBackgroundUrlSessionManager
+import dev.brewkits.kmpworkmanager.workers.builtins.IosServerTrustGate
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.get
@@ -228,4 +230,17 @@ internal fun decidePinningChallenge(
             PinDecision.CANCEL
         }
     }
+}
+
+/** Background transfers run on their own `URLSession`s, so they need the pins separately. */
+internal actual fun onPinningConfigured() {
+    IosBackgroundUrlSessionManager.serverTrustGate = PinningTrustGate
+}
+
+/** Reads the current pins on each call, so it stays valid when they are reconfigured. */
+private object PinningTrustGate : IosServerTrustGate {
+    override fun isPinned(host: String): Boolean = TlsPinningConfig.pinsFor(host).isNotEmpty()
+
+    override fun allows(challenge: platform.Foundation.NSURLAuthenticationChallenge): Boolean =
+        decidePinningChallenge(challenge) == PinDecision.PROCEED_WITH_DEFAULT_HANDLING
 }

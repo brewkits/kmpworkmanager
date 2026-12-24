@@ -2,6 +2,7 @@
 
 package dev.brewkits.kmpworkmanager.workers.utils
 
+import dev.brewkits.kmpworkmanager.workers.builtins.IosBackgroundUrlSessionManager
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
@@ -28,8 +29,10 @@ import platform.Security.SecTrustSetAnchorCertificates
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Checks the hand-computed SubjectPublicKeyInfo pin against values produced by `openssl`,
@@ -156,6 +159,24 @@ class TlsPinningSpkiTest {
     @Test
     fun hostWithoutPins_isNotPinned() {
         assertEquals(PinCheckResult.NOT_PINNED, evaluatePinning(null, HOST))
+    }
+
+    // ---- background transfers ----------------------------------------------------------
+
+    /** Background sessions live in another module; configurePinning has to reach them. */
+    @Test
+    fun configurePinning_coversBackgroundSessions() {
+        try {
+            HttpClientProvider.configurePinning(listOf(CertificatePin(HOST, listOf(LEAF_PIN))))
+            val gate = assertNotNull(IosBackgroundUrlSessionManager.serverTrustGate)
+            assertTrue(gate.isPinned(HOST))
+            assertFalse(gate.isPinned("other.test"))
+
+            HttpClientProvider.configurePinning(emptyList())
+            assertFalse(gate.isPinned(HOST), "removing pins must reach a gate that is already installed")
+        } finally {
+            IosBackgroundUrlSessionManager.serverTrustGate = null
+        }
     }
 
     private fun assertPin(expected: String, rawKeyBase64: String) =
