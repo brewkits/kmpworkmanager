@@ -1400,10 +1400,12 @@ public final class dev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig$
 
 public final class dev/brewkits/kmpworkmanager/workers/config/HttpDownloadConfig {
 	public static final field Companion Ldev/brewkits/kmpworkmanager/workers/config/HttpDownloadConfig$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;JZLjava/lang/Long;Ljava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;Ldev/brewkits/kmpworkmanager/workers/config/DuplicatePolicy;Ljava/lang/Long;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;JZLjava/lang/Long;Ljava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;Ldev/brewkits/kmpworkmanager/workers/config/DuplicatePolicy;Ljava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;JZLjava/lang/Long;Ljava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;Ldev/brewkits/kmpworkmanager/workers/config/DuplicatePolicy;Ljava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;JZLjava/lang/Long;Ljava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;Ldev/brewkits/kmpworkmanager/workers/config/DuplicatePolicy;Ljava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component10 ()Ljava/lang/Long;
+	public final fun component11 ()Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;
+	public final fun component12 ()Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/util/Map;
 	public final fun component4 ()J
@@ -1412,18 +1414,20 @@ public final class dev/brewkits/kmpworkmanager/workers/config/HttpDownloadConfig
 	public final fun component7 ()Ljava/lang/String;
 	public final fun component8 ()Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;
 	public final fun component9 ()Ldev/brewkits/kmpworkmanager/workers/config/DuplicatePolicy;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;JZLjava/lang/Long;Ljava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;Ldev/brewkits/kmpworkmanager/workers/config/DuplicatePolicy;Ljava/lang/Long;)Ldev/brewkits/kmpworkmanager/workers/config/HttpDownloadConfig;
-	public static synthetic fun copy$default (Ldev/brewkits/kmpworkmanager/workers/config/HttpDownloadConfig;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;JZLjava/lang/Long;Ljava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;Ldev/brewkits/kmpworkmanager/workers/config/DuplicatePolicy;Ljava/lang/Long;ILjava/lang/Object;)Ldev/brewkits/kmpworkmanager/workers/config/HttpDownloadConfig;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;JZLjava/lang/Long;Ljava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;Ldev/brewkits/kmpworkmanager/workers/config/DuplicatePolicy;Ljava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;)Ldev/brewkits/kmpworkmanager/workers/config/HttpDownloadConfig;
+	public static synthetic fun copy$default (Ldev/brewkits/kmpworkmanager/workers/config/HttpDownloadConfig;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;JZLjava/lang/Long;Ljava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;Ldev/brewkits/kmpworkmanager/workers/config/DuplicatePolicy;Ljava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;ILjava/lang/Object;)Ldev/brewkits/kmpworkmanager/workers/config/HttpDownloadConfig;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getChecksumAlgorithm ()Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;
 	public final fun getExpectedChecksum ()Ljava/lang/String;
 	public final fun getHeaders ()Ljava/util/Map;
+	public final fun getHmacSigning ()Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;
 	public final fun getMaxBytes ()Ljava/lang/Long;
 	public final fun getMaxBytesPerSecond ()Ljava/lang/Long;
 	public final fun getOnDuplicate ()Ldev/brewkits/kmpworkmanager/workers/config/DuplicatePolicy;
 	public final fun getResumable ()Z
 	public final fun getSavePath ()Ljava/lang/String;
 	public final fun getTimeoutMs ()J
+	public final fun getTokenRefresh ()Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;
 	public final fun getUrl ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -1504,21 +1508,25 @@ public final class dev/brewkits/kmpworkmanager/workers/config/HttpRequestConfig$
 
 public final class dev/brewkits/kmpworkmanager/workers/config/HttpSyncConfig {
 	public static final field Companion Ldev/brewkits/kmpworkmanager/workers/config/HttpSyncConfig$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Lkotlinx/serialization/json/JsonElement;J)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Lkotlinx/serialization/json/JsonElement;JILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Lkotlinx/serialization/json/JsonElement;JLdev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Lkotlinx/serialization/json/JsonElement;JLdev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/util/Map;
 	public final fun component4 ()Lkotlinx/serialization/json/JsonElement;
 	public final fun component5 ()J
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Lkotlinx/serialization/json/JsonElement;J)Ldev/brewkits/kmpworkmanager/workers/config/HttpSyncConfig;
-	public static synthetic fun copy$default (Ldev/brewkits/kmpworkmanager/workers/config/HttpSyncConfig;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Lkotlinx/serialization/json/JsonElement;JILjava/lang/Object;)Ldev/brewkits/kmpworkmanager/workers/config/HttpSyncConfig;
+	public final fun component6 ()Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;
+	public final fun component7 ()Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Lkotlinx/serialization/json/JsonElement;JLdev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;)Ldev/brewkits/kmpworkmanager/workers/config/HttpSyncConfig;
+	public static synthetic fun copy$default (Ldev/brewkits/kmpworkmanager/workers/config/HttpSyncConfig;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Lkotlinx/serialization/json/JsonElement;JLdev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;ILjava/lang/Object;)Ldev/brewkits/kmpworkmanager/workers/config/HttpSyncConfig;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getHeaders ()Ljava/util/Map;
+	public final fun getHmacSigning ()Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;
 	public final fun getHttpMethod ()Ldev/brewkits/kmpworkmanager/workers/config/HttpMethod;
 	public final fun getMethod ()Ljava/lang/String;
 	public final fun getRequestBody ()Lkotlinx/serialization/json/JsonElement;
 	public final fun getTimeoutMs ()J
+	public final fun getTokenRefresh ()Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;
 	public final fun getUrl ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -1541,9 +1549,11 @@ public final class dev/brewkits/kmpworkmanager/workers/config/HttpSyncConfig$Com
 
 public final class dev/brewkits/kmpworkmanager/workers/config/HttpUploadConfig {
 	public static final field Companion Ldev/brewkits/kmpworkmanager/workers/config/HttpUploadConfig$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;JLjava/lang/Long;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;JLjava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;JLjava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;JLjava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;
+	public final fun component11 ()Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/lang/String;
@@ -1552,17 +1562,19 @@ public final class dev/brewkits/kmpworkmanager/workers/config/HttpUploadConfig {
 	public final fun component7 ()Ljava/util/Map;
 	public final fun component8 ()J
 	public final fun component9 ()Ljava/lang/Long;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;JLjava/lang/Long;)Ldev/brewkits/kmpworkmanager/workers/config/HttpUploadConfig;
-	public static synthetic fun copy$default (Ldev/brewkits/kmpworkmanager/workers/config/HttpUploadConfig;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;JLjava/lang/Long;ILjava/lang/Object;)Ldev/brewkits/kmpworkmanager/workers/config/HttpUploadConfig;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;JLjava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;)Ldev/brewkits/kmpworkmanager/workers/config/HttpUploadConfig;
+	public static synthetic fun copy$default (Ldev/brewkits/kmpworkmanager/workers/config/HttpUploadConfig;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;JLjava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;ILjava/lang/Object;)Ldev/brewkits/kmpworkmanager/workers/config/HttpUploadConfig;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getFields ()Ljava/util/Map;
 	public final fun getFileFieldName ()Ljava/lang/String;
 	public final fun getFileName ()Ljava/lang/String;
 	public final fun getFilePath ()Ljava/lang/String;
 	public final fun getHeaders ()Ljava/util/Map;
+	public final fun getHmacSigning ()Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;
 	public final fun getMaxBytesPerSecond ()Ljava/lang/Long;
 	public final fun getMimeType ()Ljava/lang/String;
 	public final fun getTimeoutMs ()J
+	public final fun getTokenRefresh ()Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;
 	public final fun getUrl ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -1669,9 +1681,11 @@ public final class dev/brewkits/kmpworkmanager/workers/config/IosBackgroundUploa
 
 public final class dev/brewkits/kmpworkmanager/workers/config/ParallelHttpDownloadConfig {
 	public static final field Companion Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpDownloadConfig$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;ILjava/util/Map;JLjava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;ZLjava/lang/Long;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILjava/util/Map;JLjava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;ZLjava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;ILjava/util/Map;JLjava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;ZLjava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILjava/util/Map;JLjava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;ZLjava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;
+	public final fun component11 ()Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()I
 	public final fun component4 ()Ljava/util/Map;
@@ -1680,17 +1694,19 @@ public final class dev/brewkits/kmpworkmanager/workers/config/ParallelHttpDownlo
 	public final fun component7 ()Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;
 	public final fun component8 ()Z
 	public final fun component9 ()Ljava/lang/Long;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;ILjava/util/Map;JLjava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;ZLjava/lang/Long;)Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpDownloadConfig;
-	public static synthetic fun copy$default (Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpDownloadConfig;Ljava/lang/String;Ljava/lang/String;ILjava/util/Map;JLjava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;ZLjava/lang/Long;ILjava/lang/Object;)Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpDownloadConfig;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;ILjava/util/Map;JLjava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;ZLjava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;)Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpDownloadConfig;
+	public static synthetic fun copy$default (Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpDownloadConfig;Ljava/lang/String;Ljava/lang/String;ILjava/util/Map;JLjava/lang/String;Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;ZLjava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;ILjava/lang/Object;)Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpDownloadConfig;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getChecksumAlgorithm ()Ldev/brewkits/kmpworkmanager/workers/config/ChecksumAlgorithm;
 	public final fun getExpectedChecksum ()Ljava/lang/String;
 	public final fun getHeaders ()Ljava/util/Map;
+	public final fun getHmacSigning ()Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;
 	public final fun getMaxBytesPerSecond ()Ljava/lang/Long;
 	public final fun getNumChunks ()I
 	public final fun getSavePath ()Ljava/lang/String;
 	public final fun getSkipExisting ()Z
 	public final fun getTimeoutMs ()J
+	public final fun getTokenRefresh ()Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;
 	public final fun getUrl ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -1713,9 +1729,10 @@ public final class dev/brewkits/kmpworkmanager/workers/config/ParallelHttpDownlo
 
 public final class dev/brewkits/kmpworkmanager/workers/config/ParallelHttpUploadConfig {
 	public static final field Companion Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpUploadConfig$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/Map;Ljava/util/Map;IIJLjava/lang/Long;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/Map;Ljava/util/Map;IIJLjava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/Map;Ljava/util/Map;IIJLjava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/Map;Ljava/util/Map;IIJLjava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;
 	public final fun component2 ()Ljava/util/List;
 	public final fun component3 ()Ljava/util/Map;
 	public final fun component4 ()Ljava/util/Map;
@@ -1723,16 +1740,19 @@ public final class dev/brewkits/kmpworkmanager/workers/config/ParallelHttpUpload
 	public final fun component6 ()I
 	public final fun component7 ()J
 	public final fun component8 ()Ljava/lang/Long;
-	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/util/Map;Ljava/util/Map;IIJLjava/lang/Long;)Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpUploadConfig;
-	public static synthetic fun copy$default (Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpUploadConfig;Ljava/lang/String;Ljava/util/List;Ljava/util/Map;Ljava/util/Map;IIJLjava/lang/Long;ILjava/lang/Object;)Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpUploadConfig;
+	public final fun component9 ()Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/util/Map;Ljava/util/Map;IIJLjava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;)Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpUploadConfig;
+	public static synthetic fun copy$default (Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpUploadConfig;Ljava/lang/String;Ljava/util/List;Ljava/util/Map;Ljava/util/Map;IIJLjava/lang/Long;Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;ILjava/lang/Object;)Ldev/brewkits/kmpworkmanager/workers/config/ParallelHttpUploadConfig;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getFields ()Ljava/util/Map;
 	public final fun getFiles ()Ljava/util/List;
 	public final fun getHeaders ()Ljava/util/Map;
+	public final fun getHmacSigning ()Ldev/brewkits/kmpworkmanager/workers/config/HmacSigningConfig;
 	public final fun getMaxBytesPerSecond ()Ljava/lang/Long;
 	public final fun getMaxConcurrent ()I
 	public final fun getMaxRetries ()I
 	public final fun getTimeoutMs ()J
+	public final fun getTokenRefresh ()Ldev/brewkits/kmpworkmanager/workers/config/TokenRefreshConfig;
 	public final fun getUrl ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;

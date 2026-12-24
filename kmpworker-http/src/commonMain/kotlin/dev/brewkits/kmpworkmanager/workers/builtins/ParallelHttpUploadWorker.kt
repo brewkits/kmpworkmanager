@@ -1,5 +1,8 @@
 package dev.brewkits.kmpworkmanager.workers.builtins
 
+import dev.brewkits.kmpworkmanager.workers.utils.applyRequestAuth
+import dev.brewkits.kmpworkmanager.workers.utils.isRefreshUrlSafe
+import dev.brewkits.kmpworkmanager.workers.utils.TokenRefresher
 import dev.brewkits.kmpworkmanager.workers.utils.HttpWorkerJson
 import dev.brewkits.kmpworkmanager.background.domain.Worker
 import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
@@ -80,6 +83,9 @@ class ParallelHttpUploadWorker(
         if (!SecurityValidator.validateURL(config.url)) {
             return WorkerResult.Failure("Invalid or unsafe URL")
         }
+        if (!isRefreshUrlSafe("ParallelHttpUploadWorker", config.tokenRefresh)) {
+            return WorkerResult.Failure("Invalid or unsafe refresh URL")
+        }
         for (f in config.files) {
             if (!SecurityValidator.validateFilePath(f.filePath)) {
                 return WorkerResult.Failure("Invalid or unsafe file path: ${f.filePath}")
@@ -110,12 +116,15 @@ class ParallelHttpUploadWorker(
         // would allow maxConcurrent * maxBytesPerSecond in aggregate, defeating the limit.
         val throttle = config.maxBytesPerSecond?.let { BandwidthThrottle(it) }
 
+        // Shared across files: one refresh serves the whole batch.
+        val tokenRefresher = TokenRefresher(httpClient, config.tokenRefresh)
+
         val results: List<ParallelUploadFileResult> = coroutineScope {
             config.files.map { file ->
                 async(AppDispatchers.IO) {
                     sem.withPermit {
                         if (env.isCancelled()) throw CancellationException("Parallel upload cancelled", null)
-                        val outcome = uploadOneFileWithRetry(config, file, throttle)
+                        val outcome = uploadOneFileWithRetry(config, file, throttle, tokenRefresher)
                         val done = completed.incrementAndGet()
                         env.progressListener?.onProgressUpdate(
                             WorkerProgress(
@@ -191,7 +200,8 @@ class ParallelHttpUploadWorker(
     private suspend fun uploadOneFileWithRetry(
         config: ParallelHttpUploadConfig,
         file: ParallelUploadFile,
-        throttle: BandwidthThrottle?
+        throttle: BandwidthThrottle?,
+        tokenRefresher: TokenRefresher
     ): ParallelUploadFileResult {
         var attempt = 0
         var lastError: String? = null
@@ -203,7 +213,7 @@ class ParallelHttpUploadWorker(
         while (attempt < maxAttempts) {
             attempt++
             try {
-                val (status, bytes) = uploadOne(config, file, throttle)
+                val (status, bytes) = uploadOne(config, file, throttle, tokenRefresher)
                 bytesSent = bytes
                 lastStatus = status
                 when {
@@ -268,7 +278,8 @@ class ParallelHttpUploadWorker(
     private suspend fun uploadOne(
         config: ParallelHttpUploadConfig,
         file: ParallelUploadFile,
-        throttle: BandwidthThrottle?
+        throttle: BandwidthThrottle?,
+        tokenRefresher: TokenRefresher
     ): Pair<Int, Long> {
         val filePath = file.filePath.toPath()
         val metadata = fileSystem.metadata(filePath)
@@ -287,48 +298,52 @@ class ParallelHttpUploadWorker(
 
         var bytesSent = 0L
 
-        val response = httpClient.post(config.url) {
-            timeout {
-                requestTimeoutMillis = config.timeoutMs
-                connectTimeoutMillis = config.timeoutMs
-                socketTimeoutMillis = config.timeoutMs
-            }
-            headers {
-                SecurityValidator.sanitizeHeaders(config.headers)?.forEach { (k, v) -> append(k, v) }
-                append(HttpHeaders.ContentType, "multipart/form-data; boundary=$boundary")
-            }
-            setBody(object : OutgoingContent.WriteChannelContent() {
-                override val contentType: ContentType =
-                    ContentType.MultiPart.FormData.withParameter("boundary", boundary)
+        val response = tokenRefresher.execute { newToken ->
+            httpClient.post(config.url) {
+                bytesSent = 0L // a retry after a token refresh sends the file again
+                timeout {
+                    requestTimeoutMillis = config.timeoutMs
+                    connectTimeoutMillis = config.timeoutMs
+                    socketTimeoutMillis = config.timeoutMs
+                }
+                headers {
+                    SecurityValidator.sanitizeHeaders(config.headers)?.forEach { (k, v) -> append(k, v) }
+                    append(HttpHeaders.ContentType, "multipart/form-data; boundary=$boundary")
+                }
+                applyRequestAuth("POST", config.url, null, newToken, config.tokenRefresh, config.hmacSigning)
+                setBody(object : OutgoingContent.WriteChannelContent() {
+                    override val contentType: ContentType =
+                        ContentType.MultiPart.FormData.withParameter("boundary", boundary)
 
-                override suspend fun writeTo(channel: ByteWriteChannel) {
-                    config.fields?.forEach { (name, value) ->
+                    override suspend fun writeTo(channel: ByteWriteChannel) {
+                        config.fields?.forEach { (name, value) ->
+                            channel.writeStringUtf8("--$boundary\r\n")
+                            channel.writeStringUtf8("Content-Disposition: form-data; name=\"$name\"\r\n\r\n")
+                            channel.writeStringUtf8("$value\r\n")
+                        }
                         channel.writeStringUtf8("--$boundary\r\n")
-                        channel.writeStringUtf8("Content-Disposition: form-data; name=\"$name\"\r\n\r\n")
-                        channel.writeStringUtf8("$value\r\n")
-                    }
-                    channel.writeStringUtf8("--$boundary\r\n")
-                    channel.writeStringUtf8(
-                        "Content-Disposition: form-data; name=\"${file.fieldName}\"; filename=\"$fileName\"\r\n"
-                    )
-                    channel.writeStringUtf8("Content-Type: $mimeType\r\n\r\n")
+                        channel.writeStringUtf8(
+                            "Content-Disposition: form-data; name=\"${file.fieldName}\"; filename=\"$fileName\"\r\n"
+                        )
+                        channel.writeStringUtf8("Content-Type: $mimeType\r\n\r\n")
 
-                    withContext(AppDispatchers.IO) {
-                        fileSystem.source(filePath).buffer().use { source ->
-                            val chunk = Buffer()
-                            while (true) {
-                                val read = source.read(chunk, 65_536L)
-                                if (read <= 0L) break
-                                val bytes = chunk.readByteArray()
-                                channel.writeFully(bytes)
-                                bytesSent += read
-                                throttle?.consume(bytes.size)
+                        withContext(AppDispatchers.IO) {
+                            fileSystem.source(filePath).buffer().use { source ->
+                                val chunk = Buffer()
+                                while (true) {
+                                    val read = source.read(chunk, 65_536L)
+                                    if (read <= 0L) break
+                                    val bytes = chunk.readByteArray()
+                                    channel.writeFully(bytes)
+                                    bytesSent += read
+                                    throttle?.consume(bytes.size)
+                                }
                             }
                         }
+                        channel.writeStringUtf8("\r\n--$boundary--\r\n")
                     }
-                    channel.writeStringUtf8("\r\n--$boundary--\r\n")
-                }
-            })
+                })
+            }
         }
         return response.status.value to bytesSent
     }

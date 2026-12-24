@@ -1,5 +1,8 @@
 package dev.brewkits.kmpworkmanager.workers.builtins
 
+import dev.brewkits.kmpworkmanager.workers.utils.applyRequestAuth
+import dev.brewkits.kmpworkmanager.workers.utils.isRefreshUrlSafe
+import dev.brewkits.kmpworkmanager.workers.utils.executeWithTokenRefresh
 import dev.brewkits.kmpworkmanager.workers.utils.HttpWorkerJson
 import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
@@ -76,6 +79,9 @@ class HttpDownloadWorker(
         }
         if (!SecurityValidator.validateFilePath(config.savePath)) {
             return WorkerResult.Failure("Invalid or unsafe save path")
+        }
+        if (!isRefreshUrlSafe("HttpDownloadWorker", config.tokenRefresh)) {
+            return WorkerResult.Failure("Invalid or unsafe refresh URL")
         }
 
         // Everything past this point is the actual network / disk operation. Transient
@@ -159,19 +165,22 @@ class HttpDownloadWorker(
         }
 
         return try {
-            val response: HttpResponse = client.get(config.url) {
-                timeout {
-                    requestTimeoutMillis = config.timeoutMs
-                    connectTimeoutMillis = config.timeoutMs
-                    socketTimeoutMillis = config.timeoutMs
-                }
-                SecurityValidator.sanitizeHeaders(config.headers)?.forEach { (key, value) -> header(key, value) }
-                if (config.resumable && existingBytes > 0L) {
-                    header(HttpHeaders.Range, "bytes=$existingBytes-")
-                    Logger.i(
-                        "HttpDownloadWorker",
-                        "Resuming download from ${SecurityValidator.formatByteSize(existingBytes)}: ${config.url}"
-                    )
+            val response: HttpResponse = executeWithTokenRefresh(client, config.tokenRefresh) { newToken ->
+                client.get(config.url) {
+                    timeout {
+                        requestTimeoutMillis = config.timeoutMs
+                        connectTimeoutMillis = config.timeoutMs
+                        socketTimeoutMillis = config.timeoutMs
+                    }
+                    SecurityValidator.sanitizeHeaders(config.headers)?.forEach { (key, value) -> header(key, value) }
+                    if (config.resumable && existingBytes > 0L) {
+                        header(HttpHeaders.Range, "bytes=$existingBytes-")
+                        Logger.i(
+                            "HttpDownloadWorker",
+                            "Resuming download from ${SecurityValidator.formatByteSize(existingBytes)}: ${config.url}"
+                        )
+                    }
+                    applyRequestAuth("GET", config.url, null, newToken, config.tokenRefresh, config.hmacSigning)
                 }
             }
 

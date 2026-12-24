@@ -1,5 +1,8 @@
 package dev.brewkits.kmpworkmanager.workers.builtins
 
+import dev.brewkits.kmpworkmanager.workers.utils.applyRequestAuth
+import dev.brewkits.kmpworkmanager.workers.utils.isRefreshUrlSafe
+import dev.brewkits.kmpworkmanager.workers.utils.executeWithTokenRefresh
 import dev.brewkits.kmpworkmanager.workers.utils.HttpWorkerJson
 import dev.brewkits.kmpworkmanager.background.domain.*
 import dev.brewkits.kmpworkmanager.utils.Logger
@@ -43,6 +46,10 @@ class HttpUploadWorker(
                 return WorkerResult.Failure("Invalid or unsafe URL")
             }
 
+            if (!isRefreshUrlSafe("HttpUploadWorker", config.tokenRefresh)) {
+                return WorkerResult.Failure("Invalid or unsafe refresh URL")
+            }
+
             // v3.5.0: this worker was the only HTTP worker that validated the URL but not the
             // path it reads from — ParallelHttpUploadWorker, HttpDownloadWorker (savePath) and
             // IosBackgroundUploadWorker all validate theirs. That mattered because `filePath`
@@ -83,69 +90,75 @@ class HttpUploadWorker(
         }
         val boundary = "KmpWorkManagerBoundary${Random.nextInt(1000000)}"
 
-        val response = client.post(config.url) {
-            // v3.5.0: HttpUploadConfig.timeoutMs was validated in the config's `init` but never
-            // applied here, so it was dead configuration — a server that accepted the
-            // connection and then stalled held the multipart body open indefinitely (burning
-            // an Android dataSync FGS budget, or a whole iOS BGTask window). Same three-way
-            // timeout the download workers set.
-            timeout {
-                requestTimeoutMillis = config.timeoutMs
-                connectTimeoutMillis = config.timeoutMs
-                socketTimeoutMillis = config.timeoutMs
-            }
-            headers {
-                SecurityValidator.sanitizeHeaders(config.headers)?.forEach { (k, v) -> append(k, v) }
-                append(HttpHeaders.ContentType, "multipart/form-data; boundary=$boundary")
-            }
+        // The block builds a fresh streaming body, so a retry after a refresh re-reads the file.
+        val response = executeWithTokenRefresh(client, config.tokenRefresh) { newToken ->
+            client.post(config.url) {
+                // v3.5.0: HttpUploadConfig.timeoutMs was validated in the config's `init` but never
+                // applied here, so it was dead configuration — a server that accepted the
+                // connection and then stalled held the multipart body open indefinitely (burning
+                // an Android dataSync FGS budget, or a whole iOS BGTask window). Same three-way
+                // timeout the download workers set.
+                timeout {
+                    requestTimeoutMillis = config.timeoutMs
+                    connectTimeoutMillis = config.timeoutMs
+                    socketTimeoutMillis = config.timeoutMs
+                }
+                headers {
+                    SecurityValidator.sanitizeHeaders(config.headers)?.forEach { (k, v) -> append(k, v) }
+                    append(HttpHeaders.ContentType, "multipart/form-data; boundary=$boundary")
+                }
+                applyRequestAuth("POST", config.url, null, newToken, config.tokenRefresh, config.hmacSigning)
 
-            setBody(object : OutgoingContent.WriteChannelContent() {
-                override val contentType: ContentType = ContentType.MultiPart.FormData.withParameter("boundary", boundary)
+                setBody(object : OutgoingContent.WriteChannelContent() {
+                    override val contentType: ContentType = ContentType.MultiPart.FormData.withParameter("boundary", boundary)
                 
-                override suspend fun writeTo(channel: ByteWriteChannel) {
-                    // 1. Form fields
-                    config.fields?.forEach { (name, value) ->
+                    override suspend fun writeTo(channel: ByteWriteChannel) {
+                        // 1. Form fields
+                        config.fields?.forEach { (name, value) ->
+                            channel.writeStringUtf8("--$boundary\r\n")
+                            channel.writeStringUtf8("Content-Disposition: form-data; name=\"$name\"\r\n\r\n")
+                            channel.writeStringUtf8("$value\r\n")
+                        }
+
+                        // 2. File part
                         channel.writeStringUtf8("--$boundary\r\n")
-                        channel.writeStringUtf8("Content-Disposition: form-data; name=\"$name\"\r\n\r\n")
-                        channel.writeStringUtf8("$value\r\n")
-                    }
+                        channel.writeStringUtf8("Content-Disposition: form-data; name=\"${config.fileFieldName}\"; filename=\"${filePath.name}\"\r\n")
+                        channel.writeStringUtf8(
+                            "Content-Type: ${config.mimeType ?: "application/octet-stream"}\r\n\r\n"
+                        )
 
-                    // 2. File part
-                    channel.writeStringUtf8("--$boundary\r\n")
-                    channel.writeStringUtf8("Content-Disposition: form-data; name=\"${config.fileFieldName}\"; filename=\"${filePath.name}\"\r\n")
-                    channel.writeStringUtf8("Content-Type: ${config.mimeType ?: "application/octet-stream"}\r\n\r\n")
+                        var bytesUploaded = 0L
+                        var lastReportTime = 0L
+                        val reportIntervalMs = 200L
+                        val throttle = config.maxBytesPerSecond?.let { BandwidthThrottle(it) }
 
-                    var bytesUploaded = 0L
-                    var lastReportTime = 0L
-                    val reportIntervalMs = 200L
-                    val throttle = config.maxBytesPerSecond?.let { BandwidthThrottle(it) }
+                        // Okio blocking read must be inside AppDispatchers.IO
+                        withContext(AppDispatchers.IO) {
+                            fileSystem.source(filePath).buffer().use { source ->
+                                val chunkBuf = Buffer()
+                                while (true) {
+                                    if (env.isCancelled()) throw CancellationException("Upload cancelled", null)
 
-                    // Okio blocking read must be inside AppDispatchers.IO
-                    withContext(AppDispatchers.IO) {
-                        fileSystem.source(filePath).buffer().use { source ->
-                            val chunkBuf = Buffer()
-                            while (true) {
-                                if (env.isCancelled()) throw CancellationException("Upload cancelled", null)
+                                    val read = source.read(chunkBuf, 65536L)
+                                    if (read <= 0L) break
 
-                                val read = source.read(chunkBuf, 65536L)
-                                if (read <= 0L) break
+                                    val bytes = chunkBuf.readByteArray()
+                                    channel.writeFully(bytes)
+                                    bytesUploaded += read
+                                    throttle?.consume(bytes.size)
 
-                                val bytes = chunkBuf.readByteArray()
-                                channel.writeFully(bytes)
-                                bytesUploaded += read
-                                throttle?.consume(bytes.size)
-
-                                val now = currentTimeMillis()
-                                if (now - lastReportTime >= reportIntervalMs || bytesUploaded == fileSize) {
-                                    lastReportTime = now
-                                    env.progressListener?.onProgressUpdate(WorkerProgress((bytesUploaded * 100 / fileSize).toInt(), "Uploading"))
+                                    val now = currentTimeMillis()
+                                    if (now - lastReportTime >= reportIntervalMs || bytesUploaded == fileSize) {
+                                        lastReportTime = now
+                                        env.progressListener?.onProgressUpdate(WorkerProgress((bytesUploaded * 100 / fileSize).toInt(), "Uploading"))
+                                    }
                                 }
                             }
                         }
+                        channel.writeStringUtf8("\r\n--$boundary--\r\n")
                     }
-                    channel.writeStringUtf8("\r\n--$boundary--\r\n")
-                }
-            })
+                })
+            }
         }
 
         return if (response.status.isSuccess()) WorkerResult.Success("Uploaded")

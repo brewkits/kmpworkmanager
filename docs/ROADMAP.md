@@ -15,6 +15,11 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
   checked against openssl vectors (`TlsPinningSpkiTest`).
 - ✅ **iOS backup pins** — a pin now matches any certificate in the chain the system built, as on
   Android, so pinning the intermediate CA works as the backup `CertificatePin` recommends.
+- ✅ **HMAC signing and token refresh on every HTTP worker** — `HttpDownloadWorker`,
+  `HttpUploadWorker`, `HttpSyncWorker`, `ParallelHttpDownloadWorker` and
+  `ParallelHttpUploadWorker` take `hmacSigning` / `tokenRefresh`, as `HttpRequestWorker` already
+  did. Each parallel-download chunk is signed on its own; the parallel workers refresh once for
+  all their requests. Upload bodies are streamed, so `signBody = true` is rejected there.
 
 ---
 
@@ -288,11 +293,8 @@ has to come from somewhere else.
   a still-401 retry, a failed refresh call, or a refresh response missing the configured
   `tokenResponsePath` all pass through as the final result rather than looping. HMAC signing is
   a pure function (no Ktor dependency), applied last so it covers the final outgoing request
-  after every other header/body mutation. **Scope note**: currently wired into
-  `HttpRequestWorker` only, not `HttpDownloadWorker`/`HttpUploadWorker`/`HttpSyncWorker`/the
-  parallel variants — `TokenRefresh.kt`'s own KDoc names these as future adopters, so this
-  looks like a deliberate phase-1 scope, not an oversight, but hasn't been confirmed as
-  permanent scope. Covered by `HttpRequestSigningAndTokenRefreshTest`,
+  after every other header/body mutation. Extended to the other HTTP workers in 3.5.1.
+  Covered by `HttpRequestSigningAndTokenRefreshTest`,
   `HmacRequestSigningTest`, `TokenRefreshTest`.
 - ✅ **Android FGS-type diagnosability** ([#82](https://github.com/brewkits/kmpworkmanager/issues/82)) —
   shipped (`f6cab53`), this entry was just stale. `KmpHeavyWorker.readManifestForegroundServiceType()`

@@ -13,6 +13,9 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +23,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import okio.Buffer
 import okio.IOException
+import kotlin.concurrent.Volatile
 
 private const val TAG = "TokenRefresh"
 
@@ -40,26 +44,64 @@ internal suspend fun executeWithTokenRefresh(
     client: HttpClient,
     config: TokenRefreshConfig?,
     request: suspend (newToken: String?) -> HttpResponse
-): HttpResponse {
-    val first = request(null)
-    if (config == null || first.status != HttpStatusCode.Unauthorized) return first
+): HttpResponse =
+    TokenRefresher(client, config).execute(request)
 
-    val newToken = refreshToken(client, config)
-    if (newToken == null) {
-        Logger.w(TAG, "Token refresh failed or returned no usable token — returning original 401")
-        return first
+/**
+ * The [executeWithTokenRefresh] flow for a worker that sends several requests, possibly
+ * concurrently — chunks of one download, files of one batch.
+ *
+ * Those requests share one token. When it expires they all see `401` at about the same time,
+ * and refreshing once per request would be N calls to the auth server; with rotating refresh
+ * tokens it is worse than wasteful, because the second call presents a token the first one
+ * already spent. So the first `401` refreshes while the rest wait, then all use its result.
+ *
+ * Scope it to one `doWork` call. A failed refresh is remembered for that long, and no longer.
+ */
+internal class TokenRefresher(
+    private val client: HttpClient,
+    private val config: TokenRefreshConfig?
+) {
+    private val mutex = Mutex()
+
+    /** Latest refreshed token, `null` until a refresh succeeds. Written under [mutex]. */
+    @Volatile
+    private var token: String? = null
+
+    /** Set once refreshing is known not to help, so later requests stop trying. */
+    @Volatile
+    private var gaveUp = false
+
+    /** Sends [request], refreshing and retrying it at most once on `401`. */
+    suspend fun execute(request: suspend (newToken: String?) -> HttpResponse): HttpResponse {
+        val tokenUsed = token
+        val first = request(tokenUsed)
+        if (config == null || first.status != HttpStatusCode.Unauthorized) return first
+
+        val newToken = mutex.withLock {
+            when {
+                // Another request refreshed while this one was in flight or waiting.
+                token != tokenUsed -> token
+                gaveUp -> null
+                else -> refreshToken(client, config).also { if (it == null) gaveUp = true else token = it }
+            }
+        }
+        if (newToken == null) {
+            Logger.w(TAG, "Token refresh failed or returned no usable token — returning original 401")
+            return first
+        }
+
+        Logger.i(TAG, "Token refreshed — retrying original request once")
+        val retried = request(newToken)
+        if (retried.status == HttpStatusCode.Unauthorized) gaveUp = true
+        return retried
     }
-
-    Logger.i(TAG, "Token refreshed — retrying original request once")
-    return request(newToken)
 }
 
 private suspend fun refreshToken(client: HttpClient, config: TokenRefreshConfig): String? {
-    // Belt-and-suspenders SSRF gate: HttpRequestWorker validates refreshUrl in doWork()
-    // before this ever runs, but that gate lives in the caller, not here. Checking again
-    // makes this function safe by construction for any future caller (HttpSyncWorker,
-    // HttpUploadWorker, …) that adopts TokenRefreshConfig without remembering to
-    // replicate the same check — the exact drift class fixed in installSecureRedirectFollowing().
+    // Belt-and-suspenders SSRF gate: every worker calls isRefreshUrlSafe() in doWork() before
+    // this ever runs, but that gate lives in the caller. Checking again keeps this safe for a
+    // future caller that forgets it.
     if (!SecurityValidator.validateURL(config.refreshUrl)) {
         Logger.e(TAG, "Refusing to call unsafe refresh URL: ${SecurityValidator.sanitizedURL(config.refreshUrl)}")
         return null
@@ -83,6 +125,9 @@ private suspend fun refreshToken(client: HttpClient, config: TokenRefreshConfig)
         // that masks the real failure (a malformed/incomplete refresh response) behind a
         // second, misleading 401.
         extractByDotPath(json, config.tokenResponsePath)?.takeUnless { it.isBlank() }
+    } catch (e: CancellationException) {
+        // Not a failed refresh: the worker is being stopped.
+        throw e
     } catch (e: Exception) {
         Logger.e(TAG, "Token refresh call to ${SecurityValidator.sanitizedURL(config.refreshUrl)} failed", e)
         null

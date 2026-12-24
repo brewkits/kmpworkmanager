@@ -37,6 +37,8 @@ import kotlinx.serialization.Serializable
  *   rate one) and unrelated to `Constraints.requiresUnmeteredNetwork` (a Wi-Fi-only gate, not
  *   a rate limit either) — use this specifically to avoid saturating a shared/metered
  *   connection during a large background transfer.
+ * @property hmacSigning Optional HMAC-SHA256 request signing — see [HmacSigningConfig].
+ * @property tokenRefresh Optional token refresh on `401` — see [TokenRefreshConfig].
  */
 @Serializable
 data class HttpDownloadConfig(
@@ -49,7 +51,9 @@ data class HttpDownloadConfig(
     val expectedChecksum: String? = null,
     val checksumAlgorithm: ChecksumAlgorithm = ChecksumAlgorithm.SHA256,
     val onDuplicate: DuplicatePolicy = DuplicatePolicy.OVERWRITE,
-    val maxBytesPerSecond: Long? = null
+    val maxBytesPerSecond: Long? = null,
+    val hmacSigning: HmacSigningConfig? = null,
+    val tokenRefresh: TokenRefreshConfig? = null
 ) {
     init {
         require(url.startsWith("http://") || url.startsWith("https://")) {

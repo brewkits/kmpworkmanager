@@ -3,8 +3,9 @@ package dev.brewkits.kmpworkmanager.workers.config
 import kotlinx.serialization.Serializable
 
 /**
- * Automatic token refresh on a `401 Unauthorized` response, applied by
- * [dev.brewkits.kmpworkmanager.workers.builtins.HttpRequestWorker]. Mirrors the Flutter
+ * Automatic token refresh on a `401 Unauthorized` response, applied by the
+ * HTTP workers in `kmpworkmanager-http`. The parallel workers refresh once for all their
+ * chunks or files. Mirrors the Flutter
  * `native_workmanager` `token_refresh_config.dart` config so a payload shared between the
  * two scheduling layers parses identically.
  *

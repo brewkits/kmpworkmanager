@@ -1,5 +1,8 @@
 package dev.brewkits.kmpworkmanager.workers.builtins
 
+import dev.brewkits.kmpworkmanager.workers.utils.applyRequestAuth
+import dev.brewkits.kmpworkmanager.workers.utils.isRefreshUrlSafe
+import dev.brewkits.kmpworkmanager.workers.utils.executeWithTokenRefresh
 import dev.brewkits.kmpworkmanager.workers.utils.HttpWorkerJson
 import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
@@ -9,9 +12,11 @@ import dev.brewkits.kmpworkmanager.workers.config.HttpSyncConfig
 import dev.brewkits.kmpworkmanager.workers.utils.HttpClientProvider
 import dev.brewkits.kmpworkmanager.workers.utils.SecurityValidator
 import io.ktor.client.*
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.ktor.http.content.TextContent
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -35,6 +40,9 @@ class HttpSyncWorker(
             if (!SecurityValidator.validateURL(config.url)) {
                 return WorkerResult.Failure("Invalid sync URL")
             }
+            if (!isRefreshUrlSafe("HttpSyncWorker", config.tokenRefresh)) {
+                return WorkerResult.Failure("Invalid or unsafe refresh URL")
+            }
 
             syncData(httpClient, config)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -51,18 +59,31 @@ class HttpSyncWorker(
     // they're tagged shouldRetry=true. The pre-fix wrapped this body in
     // `try { ... } catch (Exception) { throw e }` which was a no-op smell.
     private suspend fun syncData(client: HttpClient, config: HttpSyncConfig): WorkerResult {
-        val response: HttpResponse = client.request(config.url) {
-            method = when (config.method.uppercase()) {
-                "GET" -> HttpMethod.Get
-                "POST" -> HttpMethod.Post
-                "PUT" -> HttpMethod.Put
-                "PATCH" -> HttpMethod.Patch
-                else -> HttpMethod.Post
-            }
-            SecurityValidator.sanitizeHeaders(config.headers)?.forEach { (key, value) -> header(key, value) }
-            if (config.requestBody != null) {
-                setBody(config.requestBody)
-                contentType(ContentType.Application.Json)
+        // Serialized here rather than by ContentNegotiation so the signature covers the exact
+        // text that is sent.
+        val bodyText = config.requestBody?.toString()
+        val response: HttpResponse = executeWithTokenRefresh(client, config.tokenRefresh) { newToken ->
+            client.request(config.url) {
+                method = when (config.method.uppercase()) {
+                    "GET" -> HttpMethod.Get
+                    "POST" -> HttpMethod.Post
+                    "PUT" -> HttpMethod.Put
+                    "PATCH" -> HttpMethod.Patch
+                    else -> HttpMethod.Post
+                }
+                // Was validated by the config but never applied, so the client default won.
+                timeout {
+                    requestTimeoutMillis = config.timeoutMs
+                    connectTimeoutMillis = config.timeoutMs
+                    socketTimeoutMillis = config.timeoutMs
+                }
+                SecurityValidator.sanitizeHeaders(config.headers)?.forEach { (key, value) -> header(key, value) }
+                if (bodyText != null) {
+                    setBody(TextContent(bodyText, ContentType.Application.Json))
+                }
+                applyRequestAuth(
+                    method.value, config.url, bodyText, newToken, config.tokenRefresh, config.hmacSigning
+                )
             }
         }
 

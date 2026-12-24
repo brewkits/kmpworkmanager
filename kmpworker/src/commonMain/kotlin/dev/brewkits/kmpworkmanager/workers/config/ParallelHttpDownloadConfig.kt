@@ -31,6 +31,8 @@ import kotlinx.serialization.Serializable
  * @property maxBytesPerSecond Optional cap on the AVERAGE **aggregate** transfer rate across
  *   ALL chunks combined, in bytes per second — not per chunk. `null` (default) means
  *   unlimited. See [HttpDownloadConfig.maxBytesPerSecond] for the token-bucket rationale.
+ * @property hmacSigning Optional HMAC-SHA256 request signing — see [HmacSigningConfig].
+ * @property tokenRefresh Optional token refresh on `401` — see [TokenRefreshConfig].
  */
 @Serializable
 data class ParallelHttpDownloadConfig(
@@ -42,7 +44,9 @@ data class ParallelHttpDownloadConfig(
     val expectedChecksum: String? = null,
     val checksumAlgorithm: ChecksumAlgorithm = ChecksumAlgorithm.SHA256,
     val skipExisting: Boolean = false,
-    val maxBytesPerSecond: Long? = null
+    val maxBytesPerSecond: Long? = null,
+    val hmacSigning: HmacSigningConfig? = null,
+    val tokenRefresh: TokenRefreshConfig? = null
 ) {
     init {
         require(url.startsWith("http://") || url.startsWith("https://")) {

@@ -1,5 +1,8 @@
 package dev.brewkits.kmpworkmanager.workers.builtins
 
+import dev.brewkits.kmpworkmanager.workers.utils.applyRequestAuth
+import dev.brewkits.kmpworkmanager.workers.utils.isRefreshUrlSafe
+import dev.brewkits.kmpworkmanager.workers.utils.TokenRefresher
 import dev.brewkits.kmpworkmanager.workers.utils.HttpWorkerJson
 import dev.brewkits.kmpworkmanager.background.domain.Worker
 import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
@@ -87,6 +90,10 @@ class ParallelHttpDownloadWorker(
             return WorkerResult.Failure("Invalid or unsafe save path")
         }
 
+        if (!isRefreshUrlSafe("ParallelHttpDownloadWorker", config.tokenRefresh)) {
+            return WorkerResult.Failure("Invalid or unsafe refresh URL")
+        }
+
         return try {
             doDownload(config, env)
         } catch (e: CancellationException) {
@@ -120,17 +127,23 @@ class ParallelHttpDownloadWorker(
             )
         }
 
+        // Shared by the probe and every chunk: one refresh serves them all.
+        val tokenRefresher = TokenRefresher(httpClient, config.tokenRefresh)
+
         // Probe: HEAD request tells us Content-Length + Accept-Ranges. If the server
         // does not support range requests OR refuses HEAD, fall back to sequential.
         val probe = try {
-            httpClient.head(config.url) {
-                timeout {
-                    requestTimeoutMillis = config.timeoutMs
-                    connectTimeoutMillis = config.timeoutMs
-                    socketTimeoutMillis = config.timeoutMs
+            tokenRefresher.execute { newToken ->
+                httpClient.head(config.url) {
+                    timeout {
+                        requestTimeoutMillis = config.timeoutMs
+                        connectTimeoutMillis = config.timeoutMs
+                        socketTimeoutMillis = config.timeoutMs
+                    }
+                    SecurityValidator.sanitizeHeaders(config.headers)
+                        ?.forEach { (k, v) -> header(k, v) }
+                    applyRequestAuth("HEAD", config.url, null, newToken, config.tokenRefresh, config.hmacSigning)
                 }
-                SecurityValidator.sanitizeHeaders(config.headers)
-                    ?.forEach { (k, v) -> header(k, v) }
             }
         } catch (e: Exception) {
             Logger.w("ParallelHttpDownloadWorker", "HEAD probe failed (${e.message}) — falling back to sequential")
@@ -153,7 +166,7 @@ class ParallelHttpDownloadWorker(
                 "Falling back to sequential download (contentLength=$totalBytes, " +
                     "acceptsRanges=$acceptsRanges, numChunks=${config.numChunks})"
             )
-            return downloadSequential(config, savePath, env)
+            return downloadSequential(config, savePath, env, tokenRefresher)
         }
 
         Logger.i(
@@ -186,6 +199,7 @@ class ParallelHttpDownloadWorker(
                             range = range,
                             partPath = partPaths[chunkIndex],
                             throttle = throttle,
+                            tokenRefresher = tokenRefresher,
                             onBytes = { delta ->
                                 val newTotal = downloadedAcrossChunks.addAndGet(delta)
                                 // Throttled aggregate progress report. Monotonic time is acceptable
@@ -306,6 +320,7 @@ class ParallelHttpDownloadWorker(
         range: LongRange,
         partPath: Path,
         throttle: BandwidthThrottle?,
+        tokenRefresher: TokenRefresher,
         onBytes: (Long) -> Unit
     ) {
         val expectedSize = range.last - range.first + 1
@@ -325,15 +340,18 @@ class ParallelHttpDownloadWorker(
         }
 
         val rangeHeader = "bytes=${range.first}-${range.last}"
-        val response: HttpResponse = httpClient.get(config.url) {
-            timeout {
-                requestTimeoutMillis = config.timeoutMs
-                connectTimeoutMillis = config.timeoutMs
-                socketTimeoutMillis = config.timeoutMs
+        val response: HttpResponse = tokenRefresher.execute { newToken ->
+            httpClient.get(config.url) {
+                timeout {
+                    requestTimeoutMillis = config.timeoutMs
+                    connectTimeoutMillis = config.timeoutMs
+                    socketTimeoutMillis = config.timeoutMs
+                }
+                SecurityValidator.sanitizeHeaders(config.headers)
+                    ?.forEach { (k, v) -> header(k, v) }
+                header(HttpHeaders.Range, rangeHeader)
+                applyRequestAuth("GET", config.url, null, newToken, config.tokenRefresh, config.hmacSigning)
             }
-            SecurityValidator.sanitizeHeaders(config.headers)
-                ?.forEach { (k, v) -> header(k, v) }
-            header(HttpHeaders.Range, rangeHeader)
         }
 
         if (!response.status.isSuccess()) {
@@ -401,16 +419,20 @@ class ParallelHttpDownloadWorker(
     private suspend fun downloadSequential(
         config: ParallelHttpDownloadConfig,
         savePath: Path,
-        env: WorkerEnvironment
+        env: WorkerEnvironment,
+        tokenRefresher: TokenRefresher
     ): WorkerResult {
         val tempPath: Path = "${config.savePath}.tmp".toPath()
-        val response: HttpResponse = httpClient.get(config.url) {
-            timeout {
-                requestTimeoutMillis = config.timeoutMs
-                connectTimeoutMillis = config.timeoutMs
-                socketTimeoutMillis = config.timeoutMs
+        val response: HttpResponse = tokenRefresher.execute { newToken ->
+            httpClient.get(config.url) {
+                timeout {
+                    requestTimeoutMillis = config.timeoutMs
+                    connectTimeoutMillis = config.timeoutMs
+                    socketTimeoutMillis = config.timeoutMs
+                }
+                SecurityValidator.sanitizeHeaders(config.headers)?.forEach { (k, v) -> header(k, v) }
+                applyRequestAuth("GET", config.url, null, newToken, config.tokenRefresh, config.hmacSigning)
             }
-            SecurityValidator.sanitizeHeaders(config.headers)?.forEach { (k, v) -> header(k, v) }
         }
         if (!response.status.isSuccess()) {
             return WorkerResult.Failure("HTTP ${response.status.value} error")

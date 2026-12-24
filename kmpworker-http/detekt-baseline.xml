@@ -4,7 +4,7 @@
   <CurrentIssues>
     <ID>CyclomaticComplexMethod:HttpDownloadWorker.kt$HttpDownloadWorker$private suspend fun downloadFile( client: HttpClient, config: HttpDownloadConfig, env: WorkerEnvironment ): WorkerResult</ID>
     <ID>CyclomaticComplexMethod:ParallelHttpDownloadWorker.kt$ParallelHttpDownloadWorker$private suspend fun doDownload( config: ParallelHttpDownloadConfig, env: WorkerEnvironment ): WorkerResult</ID>
-    <ID>CyclomaticComplexMethod:ParallelHttpDownloadWorker.kt$ParallelHttpDownloadWorker$private suspend fun downloadSequential( config: ParallelHttpDownloadConfig, savePath: Path, env: WorkerEnvironment ): WorkerResult</ID>
+    <ID>CyclomaticComplexMethod:ParallelHttpDownloadWorker.kt$ParallelHttpDownloadWorker$private suspend fun downloadSequential( config: ParallelHttpDownloadConfig, savePath: Path, env: WorkerEnvironment, tokenRefresher: TokenRefresher ): WorkerResult</ID>
     <ID>MaxLineLength:HttpDownloadWorker.kt$HttpDownloadWorker$Logger.w("HttpDownloadWorker", "Failed to delete partial after checksum mismatch: $partialPath", e)</ID>
     <ID>MaxLineLength:HttpRequestWorker.kt$HttpRequestWorker$Logger.e("HttpRequestWorker", "Invalid or unsafe refresh URL: ${SecurityValidator.sanitizedURL(refresh.refreshUrl)}")</ID>
     <ID>MaxLineLength:HttpRequestWorker.kt$HttpRequestWorker$Logger.i("HttpRequestWorker", "Executing ${config.httpMethod} request to ${SecurityValidator.sanitizedURL(config.url)}")</ID>
@@ -15,7 +15,7 @@
     <ID>NestedBlockDepth:HttpDownloadWorker.kt$HttpDownloadWorker$private suspend fun downloadFile( client: HttpClient, config: HttpDownloadConfig, env: WorkerEnvironment ): WorkerResult</ID>
     <ID>NestedBlockDepth:ParallelHttpDownloadWorker.kt$ParallelHttpDownloadWorker$private suspend fun doDownload( config: ParallelHttpDownloadConfig, env: WorkerEnvironment ): WorkerResult</ID>
     <ID>ThrowsCount:HttpDownloadWorker.kt$HttpDownloadWorker$private suspend fun downloadFile( client: HttpClient, config: HttpDownloadConfig, env: WorkerEnvironment ): WorkerResult</ID>
-    <ID>ThrowsCount:ParallelHttpDownloadWorker.kt$ParallelHttpDownloadWorker$private suspend fun downloadOneChunk( config: ParallelHttpDownloadConfig, chunkIndex: Int, range: LongRange, partPath: Path, throttle: BandwidthThrottle?, onBytes: (Long) -&gt; Unit )</ID>
+    <ID>ThrowsCount:ParallelHttpDownloadWorker.kt$ParallelHttpDownloadWorker$private suspend fun downloadOneChunk( config: ParallelHttpDownloadConfig, chunkIndex: Int, range: LongRange, partPath: Path, throttle: BandwidthThrottle?, tokenRefresher: TokenRefresher, onBytes: (Long) -&gt; Unit )</ID>
     <ID>TooGenericExceptionCaught:HttpDownloadWorker.kt$HttpDownloadWorker$cleanup: Exception</ID>
     <ID>TooGenericExceptionCaught:HttpDownloadWorker.kt$HttpDownloadWorker$e: Exception</ID>
     <ID>TooGenericExceptionCaught:HttpRequestWorker.kt$HttpRequestWorker$e: Exception</ID>
