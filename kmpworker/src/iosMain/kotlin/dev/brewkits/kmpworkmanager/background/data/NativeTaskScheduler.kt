@@ -89,7 +89,7 @@ public class NativeTaskScheduler(
     /**
      * Custom storage implementation for testing and isolation.
      */
-    internal val fileStorage: IosFileStorage = IosFileStorage(config = IosFileStorageConfig(diskSpaceBufferBytes = diskSpaceBufferBytes)),
+    internal val fileStorage: IosFileStorage = createFileStorage(config = IosFileStorageConfig(diskSpaceBufferBytes = diskSpaceBufferBytes)),
     /**
      * Optional scope for background operations (primarily for testing).
      */

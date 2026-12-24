@@ -136,7 +136,14 @@ public data class IosFileStorageConfig(
  * ```
  */
 @OptIn(ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
-public class IosFileStorage(
+public class IosFileStorage
+@Deprecated(
+    "The library's storage internals; will no longer be public in 4.0. Creating one also starts " +
+        "maintenance that deletes old files. To read scheduled tasks from an extension, use " +
+        "IosSharedTaskReader.open(appGroupIdentifier).",
+    level = DeprecationLevel.WARNING
+)
+constructor(
     private val config: IosFileStorageConfig = IosFileStorageConfig(),
     private val baseDirectory: NSURL? = null  // null = use AppSupport/dev.brewkits.kmpworkmanager
 ) {
@@ -794,3 +801,9 @@ internal fun String.decodeFromPathComponent(): String {
     return replace("%2F", "/").replace("%25", "%")
 }
 
+/** The library's own way to create storage, so that only callers outside it see the deprecation. */
+@Suppress("DEPRECATION")
+internal fun createFileStorage(
+    config: IosFileStorageConfig = IosFileStorageConfig(),
+    baseDirectory: NSURL? = null
+): IosFileStorage = IosFileStorage(config, baseDirectory)

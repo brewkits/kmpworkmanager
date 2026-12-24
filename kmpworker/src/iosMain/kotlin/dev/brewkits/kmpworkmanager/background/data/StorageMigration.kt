@@ -20,7 +20,7 @@ import platform.Foundation.NSUserDefaults
  */
 internal class StorageMigration(
     private val userDefaults: NSUserDefaults = NSUserDefaults.standardUserDefaults,
-    private val fileStorage: IosFileStorage = IosFileStorage()
+    private val fileStorage: IosFileStorage = createFileStorage()
 ) {
 
     companion object {

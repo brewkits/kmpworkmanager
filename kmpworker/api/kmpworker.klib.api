@@ -2076,6 +2076,41 @@ final class dev.brewkits.kmpworkmanager.workers/CompositeWorkerFactory : dev.bre
     final fun createWorker(kotlin/String): dev.brewkits.kmpworkmanager.background.domain/Worker? // dev.brewkits.kmpworkmanager.workers/CompositeWorkerFactory.createWorker|createWorker(kotlin.String){}[0]
 }
 
+final class dev.brewkits.kmpworkmanager/IosPendingTransfer { // dev.brewkits.kmpworkmanager/IosPendingTransfer|null[0]
+    final val filePath // dev.brewkits.kmpworkmanager/IosPendingTransfer.filePath|{}filePath[0]
+        final fun <get-filePath>(): kotlin/String // dev.brewkits.kmpworkmanager/IosPendingTransfer.filePath.<get-filePath>|<get-filePath>(){}[0]
+    final val isUpload // dev.brewkits.kmpworkmanager/IosPendingTransfer.isUpload|{}isUpload[0]
+        final fun <get-isUpload>(): kotlin/Boolean // dev.brewkits.kmpworkmanager/IosPendingTransfer.isUpload.<get-isUpload>|<get-isUpload>(){}[0]
+    final val startedAtMs // dev.brewkits.kmpworkmanager/IosPendingTransfer.startedAtMs|{}startedAtMs[0]
+        final fun <get-startedAtMs>(): kotlin/Long // dev.brewkits.kmpworkmanager/IosPendingTransfer.startedAtMs.<get-startedAtMs>|<get-startedAtMs>(){}[0]
+    final val workerName // dev.brewkits.kmpworkmanager/IosPendingTransfer.workerName|{}workerName[0]
+        final fun <get-workerName>(): kotlin/String // dev.brewkits.kmpworkmanager/IosPendingTransfer.workerName.<get-workerName>|<get-workerName>(){}[0]
+}
+
+final class dev.brewkits.kmpworkmanager/IosScheduledTask { // dev.brewkits.kmpworkmanager/IosScheduledTask|null[0]
+    final val deadlineMs // dev.brewkits.kmpworkmanager/IosScheduledTask.deadlineMs|{}deadlineMs[0]
+        final fun <get-deadlineMs>(): kotlin/Long? // dev.brewkits.kmpworkmanager/IosScheduledTask.deadlineMs.<get-deadlineMs>|<get-deadlineMs>(){}[0]
+    final val id // dev.brewkits.kmpworkmanager/IosScheduledTask.id|{}id[0]
+        final fun <get-id>(): kotlin/String // dev.brewkits.kmpworkmanager/IosScheduledTask.id.<get-id>|<get-id>(){}[0]
+    final val inputJson // dev.brewkits.kmpworkmanager/IosScheduledTask.inputJson|{}inputJson[0]
+        final fun <get-inputJson>(): kotlin/String? // dev.brewkits.kmpworkmanager/IosScheduledTask.inputJson.<get-inputJson>|<get-inputJson>(){}[0]
+    final val isPeriodic // dev.brewkits.kmpworkmanager/IosScheduledTask.isPeriodic|{}isPeriodic[0]
+        final fun <get-isPeriodic>(): kotlin/Boolean // dev.brewkits.kmpworkmanager/IosScheduledTask.isPeriodic.<get-isPeriodic>|<get-isPeriodic>(){}[0]
+    final val tags // dev.brewkits.kmpworkmanager/IosScheduledTask.tags|{}tags[0]
+        final fun <get-tags>(): kotlin.collections/Set<kotlin/String> // dev.brewkits.kmpworkmanager/IosScheduledTask.tags.<get-tags>|<get-tags>(){}[0]
+    final val workerClassName // dev.brewkits.kmpworkmanager/IosScheduledTask.workerClassName|{}workerClassName[0]
+        final fun <get-workerClassName>(): kotlin/String // dev.brewkits.kmpworkmanager/IosScheduledTask.workerClassName.<get-workerClassName>|<get-workerClassName>(){}[0]
+}
+
+final class dev.brewkits.kmpworkmanager/IosSharedTaskReader { // dev.brewkits.kmpworkmanager/IosSharedTaskReader|null[0]
+    final fun pendingTransfers(): kotlin.collections/List<dev.brewkits.kmpworkmanager/IosPendingTransfer> // dev.brewkits.kmpworkmanager/IosSharedTaskReader.pendingTransfers|pendingTransfers(){}[0]
+    final fun scheduledTasks(): kotlin.collections/List<dev.brewkits.kmpworkmanager/IosScheduledTask> // dev.brewkits.kmpworkmanager/IosSharedTaskReader.scheduledTasks|scheduledTasks(){}[0]
+
+    final object Companion { // dev.brewkits.kmpworkmanager/IosSharedTaskReader.Companion|null[0]
+        final fun open(kotlin/String): dev.brewkits.kmpworkmanager/IosSharedTaskReader? // dev.brewkits.kmpworkmanager/IosSharedTaskReader.Companion.open|open(kotlin.String){}[0]
+    }
+}
+
 final class dev.brewkits.kmpworkmanager/KmpWorkManagerConfig { // dev.brewkits.kmpworkmanager/KmpWorkManagerConfig|null[0]
     constructor <init>(dev.brewkits.kmpworkmanager.utils/Logger.Level = ..., dev.brewkits.kmpworkmanager.utils/CustomLogger? = ..., kotlin/Long = ..., kotlin/String? = ..., dev.brewkits.kmpworkmanager.background.domain/TelemetryHook? = ..., kotlin/Int = ...) // dev.brewkits.kmpworkmanager/KmpWorkManagerConfig.<init>|<init>(dev.brewkits.kmpworkmanager.utils.Logger.Level;dev.brewkits.kmpworkmanager.utils.CustomLogger?;kotlin.Long;kotlin.String?;dev.brewkits.kmpworkmanager.background.domain.TelemetryHook?;kotlin.Int){}[0]
 

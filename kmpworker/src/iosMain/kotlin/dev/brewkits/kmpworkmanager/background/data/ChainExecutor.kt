@@ -86,7 +86,7 @@ class ChainExecutor(
     private val workerFactory: IosWorkerFactory,
     private val taskType: BGTaskType = BGTaskType.PROCESSING,
     onContinuationNeeded: (() -> Unit)? = null,
-    internal val fileStorage: IosFileStorage = IosFileStorage(),
+    internal val fileStorage: IosFileStorage = createFileStorage(),
     internal val networkStateProvider: IosNetworkStateProvider = DefaultIosNetworkStateProvider()
 ) {
 

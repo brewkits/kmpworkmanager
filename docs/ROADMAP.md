@@ -24,6 +24,9 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
   A transfer started with pins is rejected if the relaunched app has not configured any.
 - ✅ **Background-transfer state in the App Group container** — follows `appGroupIdentifier`, and
   moves entries for transfers already in flight.
+- ✅ **`IosSharedTaskReader`** — read-only view of scheduled tasks and pending transfers for
+  widgets and extensions. Replaces the documented `IosFileStorage(baseDirectory = …)`, whose
+  constructor is now deprecated: it ran maintenance that deleted files in the shared container.
 - ✅ **`TaskQoSProfile`** — three ready-made `Constraints` + `TaskPriority` combinations.
 - ✅ **iOS wake churn while a constraint is unmet** — see "Follow-up uncovered by the above"
   under v3.4.0.
@@ -480,10 +483,10 @@ source; all are fixed in v2.5.0 before publish:
 
 ### Tracked but deferred to 2.6 (v2.5 stretch ↛ not shipped)
 
-- 🚧 `IosFileStorage` SRP split — stages 0–4 ✅ shipped in 3.5.0. **Stage 5 still open**:
-  deprecate the façade's delegating members, move `ChainExecutor`, `NativeTaskScheduler` and
-  `IosBackgroundTaskHandler` onto the stores directly, then delete the façade. Breaking, so it
-  waits for a major version. See `docs/internal/IOS_FILE_STORAGE_SPLIT.md`.
+- 🚧 `IosFileStorage` SRP split — stages 0–4 ✅ shipped in 3.5.0; the constructor is deprecated
+  since 3.5.1. **Left for 4.0**: take it out of the public API. It is a constructor parameter of
+  the public `ChainExecutor`, `NativeTaskScheduler` and `DynamicTaskDispatcher`, so moving those
+  onto the stores is breaking too. See `docs/internal/IOS_FILE_STORAGE_SPLIT.md`.
 - ✅ `IosBackgroundUploadWorker` and `sharedContainerIdentifier` — shipped in 3.4.0.
 - ✅ TLS pinning for background `URLSession` transfers — shipped in 3.5.1. Other challenge types
   keep the system's default handling.
@@ -610,7 +613,7 @@ v2.6 polishes the rough edges that surface during on-call.
   at once. Making that safe needs a Darwin-notification-driven cache-invalidation redesign
   across all three, which is its own milestone, not a bolt-on. Until then: **one process runs
   the scheduler; other processes (widgets/extensions) may only read** from the shared
-  container via their own `IosFileStorage(baseDirectory = ...)`.
+  container; since 3.5.1 through `IosSharedTaskReader`.
 - ✅ `BackgroundDownloadStateStore` (background-URLSession completion tracking) follows
   `appGroupIdentifier` since 3.5.1, including transfers in flight at the time of the move.
 

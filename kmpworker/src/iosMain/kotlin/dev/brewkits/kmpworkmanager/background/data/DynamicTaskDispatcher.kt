@@ -38,7 +38,7 @@ import dev.brewkits.kmpworkmanager.utils.BackoffJitter
  */
 public class DynamicTaskDispatcher(
     private val singleTaskExecutor: SingleTaskExecutor,
-    private val fileStorage: IosFileStorage = IosFileStorage(),
+    private val fileStorage: IosFileStorage = createFileStorage(),
     private val networkStateProvider: IosNetworkStateProvider = DefaultIosNetworkStateProvider()
 ) {
     private val isShuttingDown = AtomicInt(0)

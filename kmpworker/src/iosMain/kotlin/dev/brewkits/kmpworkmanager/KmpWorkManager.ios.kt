@@ -6,6 +6,7 @@ import dev.brewkits.kmpworkmanager.background.data.InfoPlistReader
 import dev.brewkits.kmpworkmanager.background.data.IosBackgroundTaskHandler
 import dev.brewkits.kmpworkmanager.background.data.IosFileStorage
 import dev.brewkits.kmpworkmanager.background.data.IosFileStorageConfig
+import dev.brewkits.kmpworkmanager.background.data.createFileStorage
 import dev.brewkits.kmpworkmanager.background.data.IosWorkerFactory
 import dev.brewkits.kmpworkmanager.background.data.NativeTaskScheduler
 import dev.brewkits.kmpworkmanager.background.data.SingleTaskExecutor
@@ -64,7 +65,7 @@ internal class IosServiceRegistry(
             KmpWorkManager.initialize(appGroupIdentifier = ...).
             """.trimIndent()
         }
-        IosFileStorage(
+        createFileStorage(
             config = IosFileStorageConfig(diskSpaceBufferBytes = config.minFreeDiskSpaceBytes),
             baseDirectory = containerURL
         )
@@ -195,9 +196,8 @@ object KmpWorkManager {
      *   of the app's private Application Support directory, via
      *   `NSFileManager.containerURLForSecurityApplicationGroupIdentifier`.
      *
-     *   **What this enables**: a Widget or Share Extension in the same App Group can construct
-     *   its own `IosFileStorage(baseDirectory = <same container URL>)` and call the read-only
-     *   `loadTaskMetadata` to observe what the main app scheduled — see
+     *   **What this enables**: a Widget or Share Extension in the same App Group can use
+     *   [IosSharedTaskReader] to see what the main app scheduled — see
      *   `docs/IOS_APP_GROUP_STORAGE.md`.
      *
      *   **What this does NOT enable**: running the scheduler in more than one process at
