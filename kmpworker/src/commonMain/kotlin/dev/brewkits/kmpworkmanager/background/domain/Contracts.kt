@@ -119,7 +119,7 @@ enum class SystemConstraint {
  *     platform's pre-3.0.2 unset behavior: Android is uncapped (WorkManager quota/backoff
  *     governs the upper bound); iOS falls back to its own defaults (5 attempts for single
  *     tasks, a budget of 3 whole-chain retries).
- *   - Explicit `>= 0` → honored on both platforms.
+ *   - Explicit `>= 0` → honored on both platforms. `Int.MAX_VALUE` means no limit.
  *   - Android: stamped into the WorkRequest input and enforced in `BaseKmpWorker`, since
  *     WorkManager has no native max-retry API.
  *   - iOS: for chains, resolved into the chain-level retry budget (`ChainProgress.maxRetries`);
@@ -140,6 +140,17 @@ data class Constraints(
     val exactAlarmIOSBehavior: ExactAlarmIOSBehavior = ExactAlarmIOSBehavior.SHOW_NOTIFICATION,
     val extras: Map<String, String> = emptyMap()
 )
+
+/**
+ * Total runs allowed by [Constraints.maxRetries] (`N` retries → `N + 1` runs), or `null` when it
+ * is unset. Stops at [Int.MAX_VALUE]: a plain `+ 1` would wrap to a negative cap, and a task
+ * asked to retry forever would be abandoned after its first run.
+ */
+internal fun attemptCapFor(maxRetries: Int): Int? = when {
+    maxRetries < 0 -> null
+    maxRetries == Int.MAX_VALUE -> Int.MAX_VALUE
+    else -> maxRetries + 1
+}
 
 /**
  * Backoff policy for task retry behavior.

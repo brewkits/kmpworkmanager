@@ -9,6 +9,7 @@ package dev.brewkits.kmpworkmanager.background.data
 import dev.brewkits.kmpworkmanager.background.domain.BackgroundTaskScheduler
 import dev.brewkits.kmpworkmanager.background.domain.ExistingPolicy
 import dev.brewkits.kmpworkmanager.background.domain.TaskTrigger
+import dev.brewkits.kmpworkmanager.background.domain.attemptCapFor
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
@@ -355,8 +356,9 @@ object IosBackgroundTaskHandler {
         // when the worker specifies one; otherwise Constraints.maxRetries (stamped into
         // metadata as N, meaning N retries = N+1 total attempts, matching Android); otherwise
         // the platform default.
-        val metaMaxRetries = rawMeta[DynamicTaskDispatcher.META_MAX_RETRIES]?.toIntOrNull()?.takeIf { it >= 0 }
-        val effectiveCap = decision.attemptCap ?: metaMaxRetries?.let { it + 1 } ?: DEFAULT_ATTEMPT_CAP
+        val effectiveCap = decision.attemptCap
+            ?: rawMeta[DynamicTaskDispatcher.META_MAX_RETRIES]?.toIntOrNull()?.let(::attemptCapFor)
+            ?: DEFAULT_ATTEMPT_CAP
         val nextAttempt = currentAttempt + 1
 
         if (nextAttempt > effectiveCap) {
@@ -372,6 +374,10 @@ object IosBackgroundTaskHandler {
         // Reconstruct constraints from saved metadata — see reconstructConstraintsFromMetadata
         // KDoc for why this can't just be the 3 originally-hardcoded fields.
         val reconstructedConstraints = reconstructConstraintsFromMetadata(rawMeta)
+        // The worker's own delay wins; otherwise the backoff the caller asked for, if any.
+        val delayMs = decision.delayMs
+            ?: DynamicTaskDispatcher.retryBackoffDelayMs(rawMeta, currentAttempt)
+            ?: 0L
 
         try {
             // Re-submit via scheduler.enqueue — this writes fresh metadata + submits the
@@ -380,7 +386,7 @@ object IosBackgroundTaskHandler {
             // the next BGTask invocation.
             scheduler.enqueue(
                 id = taskId,
-                trigger = TaskTrigger.OneTime(decision.delayMs ?: 0L),
+                trigger = TaskTrigger.OneTime(delayMs),
                 workerClassName = meta.workerClassName,
                 constraints = reconstructedConstraints,
                 inputJson = meta.inputJson,
@@ -402,7 +408,7 @@ object IosBackgroundTaskHandler {
             Logger.i(
                 LogTags.SCHEDULER,
                 "Task '$taskId' re-submitted for attempt $nextAttempt/$effectiveCap " +
-                    "(delayMs=${decision.delayMs ?: 0}, reason=${decision.reason})"
+                    "(delayMs=$delayMs, reason=${decision.reason})"
             )
         } catch (e: Exception) {
             Logger.e(LogTags.SCHEDULER, "Task '$taskId' retry re-submit failed: ${e.message}", e)

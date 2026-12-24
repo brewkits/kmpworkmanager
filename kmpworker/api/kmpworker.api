@@ -604,6 +604,21 @@ public final class dev/brewkits/kmpworkmanager/background/domain/TaskProgressEve
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class dev/brewkits/kmpworkmanager/background/domain/TaskQoSProfile : java/lang/Enum {
+	public static final field CRITICAL_DEFERRED Ldev/brewkits/kmpworkmanager/background/domain/TaskQoSProfile;
+	public static final field MEDIA_UPLOAD_OVER_WIFI Ldev/brewkits/kmpworkmanager/background/domain/TaskQoSProfile;
+	public static final field META_SYNC_BACKGROUND Ldev/brewkits/kmpworkmanager/background/domain/TaskQoSProfile;
+	public final fun getConstraints ()Ldev/brewkits/kmpworkmanager/background/domain/Constraints;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getPriority ()Ldev/brewkits/kmpworkmanager/background/domain/TaskPriority;
+	public static fun valueOf (Ljava/lang/String;)Ldev/brewkits/kmpworkmanager/background/domain/TaskQoSProfile;
+	public static fun values ()[Ldev/brewkits/kmpworkmanager/background/domain/TaskQoSProfile;
+}
+
+public final class dev/brewkits/kmpworkmanager/background/domain/TaskQoSProfileKt {
+	public static final fun withProfile (Ldev/brewkits/kmpworkmanager/background/domain/TaskRequest;Ldev/brewkits/kmpworkmanager/background/domain/TaskQoSProfile;)Ldev/brewkits/kmpworkmanager/background/domain/TaskRequest;
+}
+
 public final class dev/brewkits/kmpworkmanager/background/domain/TaskRequest {
 	public static final field Companion Ldev/brewkits/kmpworkmanager/background/domain/TaskRequest$Companion;
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ldev/brewkits/kmpworkmanager/background/domain/Constraints;Ldev/brewkits/kmpworkmanager/background/domain/TaskPriority;ZLjava/util/Set;Ljava/lang/Long;Z)V

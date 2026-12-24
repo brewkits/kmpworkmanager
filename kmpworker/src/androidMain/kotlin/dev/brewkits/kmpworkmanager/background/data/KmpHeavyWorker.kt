@@ -217,7 +217,7 @@ open class KmpHeavyWorker(
                     "See docs/ANDROID_FGS_GUIDE.md.",
                 e,
             )
-            return Result.retry()
+            return retryUnlessExhausted(e)
         } catch (e: IllegalStateException) {
             // ForegroundServiceStartNotAllowedException (API 31+) and
             // ForegroundServiceTypeException (API 34+) both extend IllegalStateException.
@@ -233,9 +233,29 @@ open class KmpHeavyWorker(
                     "See docs/ANDROID_FGS_GUIDE.md for type-by-type setup.",
                 e,
             )
-            return Result.retry()
+            return retryUnlessExhausted(e)
         }
         return doWorkInternal()
+    }
+
+    /**
+     * Enforces `maxRetries` for a foreground service that never starts. The worker's own cap is
+     * checked in [doWorkInternal], which such a run does not reach, so a manifest mistake used to
+     * retry forever whatever the caller had set.
+     */
+    private suspend fun retryUnlessExhausted(cause: Exception): Result {
+        val cap = attemptCapFor(inputData.getInt(NativeTaskScheduler.KEY_MAX_RETRIES, -1))
+        if (cap == null || runAttemptCount + 1 < cap) return Result.retry()
+        val workerClassName = inputData.getString("workerClassName") ?: this::class.java.simpleName
+        Logger.e(LogTags.WORKER, "$workerLogTag retry cap reached for $workerClassName (cap=$cap). Giving up.")
+        TaskEventManager.emit(
+            TaskCompletionEvent(
+                taskName = workerClassName,
+                success = false,
+                message = "Foreground service could not start: ${cause.message}"
+            )
+        )
+        return Result.failure()
     }
 
     override suspend fun performWork(workerClassName: String, inputJson: String?): WorkerResult {

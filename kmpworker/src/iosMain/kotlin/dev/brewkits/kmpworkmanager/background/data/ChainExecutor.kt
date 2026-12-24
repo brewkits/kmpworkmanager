@@ -19,6 +19,7 @@ import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
 import dev.brewkits.kmpworkmanager.background.domain.ProgressListener
 import dev.brewkits.kmpworkmanager.background.domain.WorkerProgress
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
+import dev.brewkits.kmpworkmanager.background.domain.attemptCapFor
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import platform.UIKit.UIDevice
@@ -880,7 +881,7 @@ class ChainExecutor(
                 .filter { it >= 0 }
                 .maxOrNull()
             val chainAttemptBudget = explicitMaxRetries
-                ?.let { it + 1 }
+                ?.let(::attemptCapFor)
                 ?: ChainProgress.DEFAULT_MAX_RETRIES
 
             var progress = rawProgress ?: ChainProgress(

@@ -349,10 +349,8 @@ abstract class BaseKmpWorker : CoroutineWorker {
                     // Precedence mirrors iOS handleOneTimeResult: the per-result attemptCap wins;
                     // otherwise fall back to Constraints.maxRetries (N retries → cap of N+1 total
                     // runs) stamped into inputData; otherwise uncapped (WorkManager quota governs).
-                    val cap = result.attemptCap ?: run {
-                        val maxRetries = inputData.getInt(NativeTaskScheduler.KEY_MAX_RETRIES, -1)
-                        if (maxRetries >= 0) maxRetries + 1 else null
-                    }
+                    val cap = result.attemptCap
+                        ?: attemptCapFor(inputData.getInt(NativeTaskScheduler.KEY_MAX_RETRIES, -1))
                     if (cap != null && runAttemptCount + 1 >= cap) {
                         Logger.w(
                             LogTags.WORKER,

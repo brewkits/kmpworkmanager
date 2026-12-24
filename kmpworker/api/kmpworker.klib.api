@@ -141,6 +141,22 @@ final enum class dev.brewkits.kmpworkmanager.background.domain/TaskPriority : ko
     }
 }
 
+final enum class dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile : kotlin/Enum<dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile> { // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile|null[0]
+    enum entry CRITICAL_DEFERRED // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.CRITICAL_DEFERRED|null[0]
+    enum entry MEDIA_UPLOAD_OVER_WIFI // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.MEDIA_UPLOAD_OVER_WIFI|null[0]
+    enum entry META_SYNC_BACKGROUND // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.META_SYNC_BACKGROUND|null[0]
+
+    final val constraints // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.constraints|{}constraints[0]
+        final fun <get-constraints>(): dev.brewkits.kmpworkmanager.background.domain/Constraints // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.constraints.<get-constraints>|<get-constraints>(){}[0]
+    final val entries // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile> // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.entries.<get-entries>|<get-entries>#static(){}[0]
+    final val priority // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.priority|{}priority[0]
+        final fun <get-priority>(): dev.brewkits.kmpworkmanager.background.domain/TaskPriority // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.priority.<get-priority>|<get-priority>(){}[0]
+
+    final fun valueOf(kotlin/String): dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile> // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.values|values#static(){}[0]
+}
+
 final enum class dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm : kotlin/Enum<dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm> { // dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm|null[0]
     enum entry MD5 // dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm.MD5|null[0]
     enum entry SHA1 // dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm.SHA1|null[0]
@@ -2361,6 +2377,7 @@ final val dev.brewkits.kmpworkmanager.background.domain/kind // dev.brewkits.kmp
 final val dev.brewkits.kmpworkmanager.utils/platformFileSystem // dev.brewkits.kmpworkmanager.utils/platformFileSystem|{}platformFileSystem[0]
     final fun <get-platformFileSystem>(): okio/FileSystem // dev.brewkits.kmpworkmanager.utils/platformFileSystem.<get-platformFileSystem>|<get-platformFileSystem>(){}[0]
 
+final fun (dev.brewkits.kmpworkmanager.background.domain/TaskRequest).dev.brewkits.kmpworkmanager.background.domain/withProfile(dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile): dev.brewkits.kmpworkmanager.background.domain/TaskRequest // dev.brewkits.kmpworkmanager.background.domain/withProfile|withProfile@dev.brewkits.kmpworkmanager.background.domain.TaskRequest(dev.brewkits.kmpworkmanager.background.domain.TaskQoSProfile){}[0]
 final fun (kotlin/ByteArray).dev.brewkits.kmpworkmanager.utils/crc32(): kotlin/UInt // dev.brewkits.kmpworkmanager.utils/crc32|crc32@kotlin.ByteArray(){}[0]
 final fun (kotlin/ByteArray).dev.brewkits.kmpworkmanager.utils/verifyCrc32(kotlin/UInt): kotlin/Boolean // dev.brewkits.kmpworkmanager.utils/verifyCrc32|verifyCrc32@kotlin.ByteArray(kotlin.UInt){}[0]
 final fun (kotlin/String).dev.brewkits.kmpworkmanager.utils/crc32(): kotlin/UInt // dev.brewkits.kmpworkmanager.utils/crc32|crc32@kotlin.String(){}[0]

@@ -24,6 +24,7 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
   A transfer started with pins is rejected if the relaunched app has not configured any.
 - ✅ **Background-transfer state in the App Group container** — follows `appGroupIdentifier`, and
   moves entries for transfers already in flight.
+- ✅ **`TaskQoSProfile`** — three ready-made `Constraints` + `TaskPriority` combinations.
 - ✅ **iOS wake churn while a constraint is unmet** — see "Follow-up uncovered by the above"
   under v3.4.0.
 
@@ -613,16 +614,12 @@ v2.6 polishes the rough edges that surface during on-call.
 - ✅ `BackgroundDownloadStateStore` (background-URLSession completion tracking) follows
   `appGroupIdentifier` since 3.5.1, including transfers in flight at the time of the move.
 
-### 4. Per-task QoS profiles
-- ⏳ Introduce `TaskQoSProfile` enum:
-  - `MEDIA_UPLOAD_OVER_WIFI` — `requiresUnmeteredNetwork = true`,
-    `priority = HIGH`, FGS type `dataSync` on Android.
-  - `META_SYNC_BACKGROUND` — `requiresNetwork = true`, `priority = LOW`,
-    cellular OK, no FGS.
-  - `CRITICAL_DEFERRED` — `priority = CRITICAL`, retries forever within
-    scheduler quota.
-- ⏳ Profile maps to `Constraints` + `TaskPriority` so existing API stays
-  source-compatible.
+### 4. Per-task QoS profiles — ✅ shipped in 3.5.1
+- ✅ `TaskQoSProfile` with `MEDIA_UPLOAD_OVER_WIFI`, `META_SYNC_BACKGROUND` and
+  `CRITICAL_DEFERRED`. Each is a plain `Constraints` + `TaskPriority` pair, applied with
+  `TaskRequest.withProfile()` or by passing `profile.constraints` to `enqueue`.
+- "Retries forever" is `maxRetries = Int.MAX_VALUE`, because the `-1` default means 5 attempts on
+  iOS. That value used to overflow and abandon the task after one run on both platforms; fixed.
 
 ### 5. DI-agnostic init — ✅ shipped in 3.3.0
 Promoted out of v2.6 and rescoped after [discussion #66](https://github.com/brewkits/kmpworkmanager/discussions/66).

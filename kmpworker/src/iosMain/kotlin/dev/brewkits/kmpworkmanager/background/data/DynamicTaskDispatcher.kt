@@ -9,6 +9,7 @@ import dev.brewkits.kmpworkmanager.background.domain.BackgroundTaskScheduler
 import dev.brewkits.kmpworkmanager.background.domain.BackoffPolicy
 import dev.brewkits.kmpworkmanager.background.domain.TaskCompletionEvent
 import dev.brewkits.kmpworkmanager.background.domain.TaskEventManager
+import dev.brewkits.kmpworkmanager.background.domain.attemptCapFor
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
@@ -152,6 +153,38 @@ public class DynamicTaskDispatcher(
                 rawMeta?.get(IosBackgroundTaskHandler.META_WINDOW_LATEST)?.toLongOrNull()
             ).minOrNull() ?: return CONSTRAINT_RECHECK_DELAY_MS
             return ((cutoffMs - nowMs) / 2).coerceIn(0L, CONSTRAINT_RECHECK_DELAY_MS)
+        }
+
+        /**
+         * Backoff before the retry that follows run number [attempt], or `null` when the caller
+         * did not set `backoffPolicy`/`backoffDelayMs`: such retries take the next wake, as they
+         * always have.
+         */
+        internal fun retryBackoffDelayMs(rawMeta: Map<String, String>, attempt: Int): Long? {
+            if (META_BACKOFF_POLICY !in rawMeta && META_BACKOFF_DELAY_MS !in rawMeta) return null
+            val policy = rawMeta[META_BACKOFF_POLICY]
+                ?.let { runCatching { BackoffPolicy.valueOf(it) }.getOrNull() }
+                ?: BackoffPolicy.EXPONENTIAL
+            return computeBackoffDelayMs(policy, rawMeta[META_BACKOFF_DELAY_MS]?.toLongOrNull() ?: 30_000L, attempt)
+        }
+
+        /**
+         * Mirrors WorkManager's backoff math (`WorkRequest.setBackoffCriteria`): LINEAR scales the
+         * base delay by the attempt number, EXPONENTIAL doubles it each attempt. Capped at 1 hour,
+         * the same ceiling WorkManager applies to its own backoff.
+         *
+         * The result is then spread by [BackoffJitter] so that installs which failed together do
+         * not retry together — see that class for why a deterministic schedule turns one backend
+         * outage into a synchronised retry storm. Jitter is applied after the cap and only ever
+         * shortens the delay, so the 1-hour ceiling still holds.
+         */
+        private fun computeBackoffDelayMs(policy: BackoffPolicy, baseDelayMs: Long, attempt: Int): Long {
+            val maxDelayMs = 60 * 60 * 1000L
+            val delay = when (policy) {
+                BackoffPolicy.LINEAR -> baseDelayMs * attempt
+                BackoffPolicy.EXPONENTIAL -> baseDelayMs * (1L shl (attempt - 1).coerceIn(0, 20))
+            }
+            return BackoffJitter.apply(delay.coerceIn(0L, maxDelayMs))
         }
 
         // Hard ceiling when the worker did not specify [WorkerResult.Retry.attemptCap] and
@@ -437,9 +470,8 @@ public class DynamicTaskDispatcher(
         //  2. Constraints.maxRetries (stamped into metadata, only when >= 0) → N + 1 attempts,
         //     matching Android's "N retries = N+1 runs" contract.
         //  3. DEFAULT_ATTEMPT_CAP — nothing specified.
-        val metaMaxRetries = rawMeta[META_MAX_RETRIES]?.toIntOrNull()?.takeIf { it >= 0 }
         val effectiveCap = attemptCap
-            ?: metaMaxRetries?.let { it + 1 }
+            ?: rawMeta[META_MAX_RETRIES]?.toIntOrNull()?.let(::attemptCapFor)
             ?: DEFAULT_ATTEMPT_CAP
         val nextAttempt = currentAttempt + 1
 
@@ -463,18 +495,11 @@ public class DynamicTaskDispatcher(
         // pre-existing behavior: fire on the very next opportunistic BGTask wake, no artificial
         // floor. Unconditionally defaulting to a 30s/EXPONENTIAL floor here would silently
         // change retry timing for every existing caller that never touched backoffPolicy.
-        val hasExplicitBackoff = rawMeta.containsKey(META_BACKOFF_POLICY) || rawMeta.containsKey(META_BACKOFF_DELAY_MS)
+        val backoffMs = retryBackoffDelayMs(rawMeta, currentAttempt)
         val updatedMeta = rawMeta.toMutableMap().apply {
             put(META_ATTEMPT_COUNT, nextAttempt.toString())
             remove(META_CONSTRAINT_RECHECK_MS)
-            if (hasExplicitBackoff) {
-                val backoffPolicy = rawMeta[META_BACKOFF_POLICY]
-                    ?.let { runCatching { BackoffPolicy.valueOf(it) }.getOrNull() }
-                    ?: BackoffPolicy.EXPONENTIAL
-                val backoffDelayMs = rawMeta[META_BACKOFF_DELAY_MS]?.toLongOrNull() ?: 30_000L
-                val nextRetryEarliestMs = currentTimeMs() + computeBackoffDelayMs(backoffPolicy, backoffDelayMs, currentAttempt)
-                put(META_NEXT_RETRY_EARLIEST_MS, "$nextRetryEarliestMs")
-            }
+            if (backoffMs != null) put(META_NEXT_RETRY_EARLIEST_MS, "${currentTimeMs() + backoffMs}")
         }
         fileStorage.saveTaskMetadata(taskId, updatedMeta, periodic = false)
 
@@ -493,25 +518,6 @@ public class DynamicTaskDispatcher(
     }
 
     private fun currentTimeMs(): Long = (NSDate().timeIntervalSince1970 * 1000).toLong()
-
-    /**
-     * Mirrors WorkManager's backoff math (`WorkRequest.setBackoffCriteria`): LINEAR scales the
-     * base delay by the attempt number, EXPONENTIAL doubles it each attempt. Capped at 1 hour,
-     * the same ceiling WorkManager applies to its own backoff.
-     *
-     * The result is then spread by [BackoffJitter] so that installs which failed together do
-     * not retry together — see that class for why a deterministic schedule turns one backend
-     * outage into a synchronised retry storm. Jitter is applied after the cap and only ever
-     * shortens the delay, so the 1-hour ceiling still holds.
-     */
-    private fun computeBackoffDelayMs(policy: BackoffPolicy, baseDelayMs: Long, attempt: Int): Long {
-        val maxDelayMs = 60 * 60 * 1000L
-        val delay = when (policy) {
-            BackoffPolicy.LINEAR -> baseDelayMs * attempt
-            BackoffPolicy.EXPONENTIAL -> baseDelayMs * (1L shl (attempt - 1).coerceIn(0, 20))
-        }
-        return BackoffJitter.apply(delay.coerceIn(0L, maxDelayMs))
-    }
 
     private suspend fun rescheduleMasterDispatcher() {
         if (NSBundle.mainBundle.bundleIdentifier == null) return
