@@ -6,9 +6,9 @@ Security updates are provided for the latest minor version. We recommend always 
 
 | Version | Supported | Status |
 |---------|-----------|--------|
-| 3.4.x   | ✅ Yes    | Current |
-| 3.3.x   | ⚠️ Limited | Critical fixes only |
-| < 3.3.0 | ❌ No      | Upgrade required |
+| 3.5.x   | ✅ Yes    | Current |
+| 3.4.x   | ⚠️ Limited | Critical fixes only |
+| < 3.4.0 | ❌ No      | Upgrade required |
 
 ---
 
@@ -38,6 +38,8 @@ We credit security researchers unless they prefer anonymity.
 ---
 
 ## Security Features (v2.3.1+)
+
+What is and is not defended, with the test behind each claim: [THREAT_MODEL.md](./THREAT_MODEL.md).
 
 ### 🛡️ SSRF Protection
 
@@ -169,8 +171,8 @@ Logger.d("Password: $password") // ⚠️ NEVER DO THIS
 // Prefer HTTPS over HTTP
 url = "https://secure-api.com" // ✅ Encrypted
 
-// Implement certificate pinning for critical APIs
-// (requires custom HTTP client configuration)
+// Pin certificates for critical APIs
+HttpClientProvider.configurePinning(...)
 ```
 
 **DON'T:**
@@ -187,7 +189,7 @@ url = "http://api.com/login" // ⚠️ Unencrypted
 ./gradlew dependencyCheckAnalyze
 
 # Keep KMP WorkManager updated
-implementation("dev.brewkits:kmpworkmanager:3.4.0") // ✅ Latest
+implementation("dev.brewkits:kmpworkmanager:3.5.1") // ✅ Latest
 ```
 
 **DON'T:**
@@ -373,11 +375,11 @@ and flagged 1 as unverified:
 | Raw URL (with query string) written into persisted execution history | `HttpSyncWorker.kt` | Now uses `SecurityValidator.sanitizedURL()` before persisting, matching `HttpRequestWorker`. |
 | No response-size cap on parallel/chunked downloads | `ParallelHttpDownloadWorker.kt` | Added the same `effectiveMaxBytes` check used by `HttpDownloadWorker` to both the chunked and sequential-fallback code paths. |
 
-**Unverified — not fixed:** whether the iOS Darwin/NSURLSession engine layer independently
+**Checked in v3.5.1 — not a gap:** Ktor's Darwin engine (read at 3.1.1) refuses every redirect at
+the `NSURLSession` level, so the interceptor sees each one. The question as recorded in v3.4.0:
+whether the iOS Darwin/NSURLSession engine layer independently
 follows a redirect before Ktor's own `followRedirects = false` + `installSecureRedirectFollowing()`
-interceptor ever sees it. This could not be confirmed from source inspection alone; it needs a
-real integration test against a redirecting endpoint before being treated as a confirmed gap.
-Tracked in [`docs/ROADMAP.md`](./ROADMAP.md).
+interceptor ever sees it.
 
 ---
 

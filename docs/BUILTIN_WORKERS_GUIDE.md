@@ -412,6 +412,11 @@ All workers include built-in security validation:
 
 ## Configuration Reference
 
+Every HTTP config also takes `hmacSigning: HmacSigningConfig?` and `tokenRefresh: TokenRefreshConfig?`
+(all of them since v3.5.1, before that only `HttpRequestConfig`). Upload configs reject
+`signBody = true`, because the body is streamed. These values are stored with the task input in
+plain text — see [Secrets in task input](./THREAT_MODEL.md#secrets-in-task-input).
+
 ### HttpRequestConfig
 ```kotlin
 data class HttpRequestConfig(

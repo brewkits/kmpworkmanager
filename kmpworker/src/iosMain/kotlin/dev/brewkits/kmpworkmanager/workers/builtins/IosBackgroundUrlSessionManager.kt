@@ -59,7 +59,7 @@ import platform.darwin.NSObject
  *    and (b) submits a `URLSessionDownloadTask` to the system daemon. The library is
  *    NOT keeping the worker alive in memory — the OS will relaunch the app when the
  *    download finishes.
- * 3. App may be force-quit or evicted by the OS for RAM. The download keeps running
+ * 3. App may be evicted by the OS for RAM. The download keeps running
  *    inside `nsurlsessiond` because we used `URLSessionConfiguration.background`.
  * 4. On completion (success or failure), iOS cold-launches the app and reconnects to
  *    the saved session. Delegate callbacks fire — the **synchronous** lookup in

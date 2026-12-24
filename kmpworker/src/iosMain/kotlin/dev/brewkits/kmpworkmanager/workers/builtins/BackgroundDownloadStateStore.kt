@@ -40,7 +40,7 @@ import platform.Foundation.writeToURL
  *
  *  1. User starts an upload → `IosBackgroundUrlSessionManager.enqueueDownload`
  *     adds entry to this store + tells `nsurlsessiond` to start.
- *  2. User force-quits or OS evicts the process for RAM.
+ *  2. OS evicts the process for RAM.
  *  3. Download finishes ~10 minutes later; iOS cold-launches the app.
  *  4. `AppDelegate.application(_:handleEventsForBackgroundURLSession:_:)` is
  *     called; library re-registers the session; delegate callback fires.

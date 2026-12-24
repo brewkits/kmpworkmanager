@@ -27,6 +27,7 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
 - ✅ **`IosSharedTaskReader`** — read-only view of scheduled tasks and pending transfers for
   widgets and extensions. Replaces the documented `IosFileStorage(baseDirectory = …)`, whose
   constructor is now deprecated: it ran maintenance that deleted files in the shared container.
+- ✅ **Threat model and runbook** — [`THREAT_MODEL.md`](./THREAT_MODEL.md), [`SRE_RUNBOOK.md`](./SRE_RUNBOOK.md).
 - ✅ **`TaskQoSProfile`** — three ready-made `Constraints` + `TaskPriority` combinations.
 - ✅ **iOS wake churn while a constraint is unmet** — see "Follow-up uncovered by the above"
   under v3.4.0.
@@ -576,15 +577,16 @@ v2.6 polishes the rough edges that surface during on-call.
   [#82](https://github.com/brewkits/kmpworkmanager/issues/82)
   (`KmpHeavyWorker.readManifestForegroundServiceType()`), as diagnostics only.
 
-### 2. Threat model + SRE runbook
-- ⏳ `docs/THREAT_MODEL.md` — STRIDE table for the scheduler, persistence
-  layer, and built-in HTTP workers. Spell out what the library does and does
-  NOT defend against (DNS rebinding, malicious worker, App Group container
-  cross-app reads, …).
-- ⏳ `docs/SRE_RUNBOOK.md` — "task X is silently not running, what do I check?"
-  decision tree. Should cover: low-power-mode rejection, BGTaskScheduler
-  budget exhaustion, alarm permission revocation, FGS type mismatch on
-  Android 14+.
+### 2. Threat model + SRE runbook — ✅ shipped in 3.5.1
+- ✅ [`docs/THREAT_MODEL.md`](./THREAT_MODEL.md) — STRIDE tables for the scheduler, persistence and
+  HTTP workers. Each row names the test behind it, or says there is none.
+- ✅ [`docs/SRE_RUNBOOK.md`](./SRE_RUNBOOK.md) — "my task is not running", built on the messages
+  the library really logs.
+- ⏳ **Found while writing them, not fixed yet** — clean-up that deletes data of work still waiting:
+  - iOS: `cleanupStaleMetadata` removes task metadata untouched for 7 days, including that of a
+    task that is still scheduled. It then fails with `No metadata found`.
+  - Android: overflow input files in `cacheDir` are removed after 24 hours, including those of
+    work still enqueued (a long delay, or an unmet constraint).
 
 ### 3. iOS Live Activity helper — ✅ shipped in 3.2.0
 - ✅ `IosLiveActivityBridge` (expect/actual) — lightweight Kotlin/Native bridge that subscribes

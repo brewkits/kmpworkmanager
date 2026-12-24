@@ -1,5 +1,7 @@
 # Troubleshooting Guide
 
+A task that used to run, or runs on some devices only: see the [runbook](./SRE_RUNBOOK.md).
+
 Common issues and solutions for KMP WorkManager.
 
 ---

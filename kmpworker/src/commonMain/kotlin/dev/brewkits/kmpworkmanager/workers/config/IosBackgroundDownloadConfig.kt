@@ -3,12 +3,12 @@ package dev.brewkits.kmpworkmanager.workers.config
 import kotlinx.serialization.Serializable
 
 /**
- * Configuration for downloads that should survive **full app termination** on iOS.
+ * Configuration for downloads that should survive the system terminating the app on iOS.
  *
  * Backed by `URLSessionConfiguration.background(withIdentifier:)`. Unlike a regular
  * `BGTaskScheduler` download (~30 s budget), an iOS background URL session is managed
- * by the system daemon and continues running while the app is suspended, swiped away
- * from the app switcher, or killed by the OS. When the download finishes, iOS relaunches
+ * by the system daemon and continues running while the app is suspended or killed by
+ * the OS. A force-quit by the user cancels it. When the download finishes, iOS relaunches
  * the app long enough to deliver the completion event to the host's AppDelegate.
  *
  * **Host integration is required** — the library cannot intercept system relaunches by

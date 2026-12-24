@@ -329,20 +329,24 @@ See the [changelog](CHANGELOG.md) for the full history, and the per-version upgr
 
 | Worker | Status | Notes |
 |--------|--------|-------|
-| `HttpRequestWorker` | Stable | One-shot HTTP with configurable method, headers, body. SSRF-validated. Optional `HmacSigningConfig` (HMAC-SHA256 request signing, GitHub-webhook-style prefix support) and `TokenRefreshConfig` (auto-refresh + one-shot retry on `401`, dot-notation token extraction from the refresh response). |
+| `HttpRequestWorker` | Stable | One-shot HTTP with configurable method, headers, body. SSRF-validated. |
 | `HttpDownloadWorker` | Stable (v2.5+) | Resumable download via HTTP `Range`. `<savePath>.partial` survives process kill; a process kill resumes from last byte. Supports SHA-256/SHA-1/SHA-512/MD5 checksum verification and `DuplicatePolicy` (overwrite / skip / rename). |
 | `ParallelHttpDownloadWorker` | Stable | Splits a single file into N (1..16, default 4) HTTP `Range` chunks downloaded concurrently with per-chunk `.partN` resume. Automatic sequential fallback when the server does not advertise `Accept-Ranges: bytes`. Same checksum verification surface as `HttpDownloadWorker`. |
 | `HttpUploadWorker` | ⚠️ Experimental | Streaming multipart upload. No resumable / chunked upload yet (see `ParallelHttpUploadWorker` for multi-file uploads). |
 | `ParallelHttpUploadWorker` | Stable | One POST per file with per-host `maxConcurrent` limit (1..16, default 3) and per-file retry on 5xx / network errors (`maxRetries` 0..5). Per-file outcomes exposed via `WorkerResult.Success.data.fileResults`. |
-| `IosBackgroundDownloadWorker` | iOS-only, experimental (v2.5+) | Hands the download to `URLSessionConfiguration.background` so the transfer survives **full app termination**. Host AppDelegate must wire `application(_:handleEventsForBackgroundURLSession:completionHandler:)` — see [docs/IOS_BACKGROUND_URL_SESSION.md](docs/IOS_BACKGROUND_URL_SESSION.md). |
+| `IosBackgroundDownloadWorker` | iOS-only, experimental (v2.5+) | Hands the download to `URLSessionConfiguration.background` so the transfer survives the system terminating the app. Host AppDelegate must wire `application(_:handleEventsForBackgroundURLSession:completionHandler:)` — see [docs/IOS_BACKGROUND_URL_SESSION.md](docs/IOS_BACKGROUND_URL_SESSION.md). |
 | `IosBackgroundUploadWorker` | iOS-only, experimental (v3.4+) | Upload counterpart to `IosBackgroundDownloadWorker` — same background-daemon lifecycle and AppDelegate hook. Source must be a file on disk (`uploadTaskWithRequest(_:fromFile:)`; background sessions don't support in-memory bodies). |
 | `HttpSyncWorker` | Stable | Fetch-and-persist data sync. |
 | `FileCompressionWorker` | ✅ Stable | Produces a real PKZIP archive (DEFLATE) on both Android and iOS. Android uses `java.util.zip`; iOS uses native `platform.zlib` (system library, no external deps). Supports low/medium/high compression levels, exclude patterns, and optional delete-original. The `allowIosUncompressedFallback` flag is **deprecated** (ignored) since v3.2.0 — iOS now always produces a valid ZIP. |
 
+All `Http…` workers take an optional `HmacSigningConfig` (HMAC-SHA256 request signing, GitHub-webhook-style
+prefix) and `TokenRefreshConfig` (refresh and retry once on `401`). Before v3.5.1 only `HttpRequestWorker`
+did. File uploads cannot sign the body.
+
 > **Camera / media-app advisory.** For burst upload (50 photos at once), use
 > `ParallelHttpUploadWorker` instead of one chain step per file. For RAW / video
 > downloads over cellular, prefer `IosBackgroundDownloadWorker` on iOS so the
-> transfer survives swipe-to-quit. `HttpUploadWorker` is the only stable worker
+> transfer survives the system terminating the app (not a swipe-to-quit by the user). `HttpUploadWorker` is the only stable worker
 > without resumable/chunked semantics — pin those uploads to Wi-Fi
 > (`Constraints(requiresUnmeteredNetwork = true)`) until v2.6.
 
@@ -451,6 +455,8 @@ assertTrue(fakeScheduler.cancelledIds.isEmpty())
 | [iOS App Group Storage](docs/IOS_APP_GROUP_STORAGE.md) | Sharing task storage with a Widget/Share Extension |
 | [iOS Live Activities](docs/IOS_LIVE_ACTIVITIES.md) | Dynamic Island & Lock Screen progress via `IosLiveActivityBridge` |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Common issues |
+| [Runbook](docs/SRE_RUNBOOK.md) | A task is not running: what to check, in order |
+| [Threat model](docs/THREAT_MODEL.md) | What the library defends against, and what it does not |
 | [CHANGELOG](CHANGELOG.md) | Release history |
 
 **Migration:** [v3.4.x → v3.5.0](docs/MIGRATION_V3.5.0.md) · [v3.2.x → v3.3.0](docs/MIGRATION_V3.3.0.md) · [v3.1.x → v3.2.0](docs/MIGRATION_V3.2.0.md) · [v2.5.x → v3.0.0](docs/MIGRATION_V3.0.0.md)

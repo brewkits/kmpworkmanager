@@ -1,7 +1,7 @@
 # iOS Background URL Session integration (v2.5+)
 
 This guide explains how to wire `IosBackgroundDownloadWorker` into an iOS host app so
-downloads survive **full app termination** — not just suspension. The library cannot do
+downloads survive the system **terminating your app** — not just suspending it. The library cannot do
 this by itself because iOS only delivers relaunch events to the app's `AppDelegate`.
 
 ## Why a background URL session
@@ -14,9 +14,14 @@ on cellular.
 `URLSessionConfiguration.background(withIdentifier:)` is a separate iOS subsystem
 managed by a daemon that survives:
 - App suspension (locking the device, switching apps).
-- App force-quit (user swipes the app away in the switcher).
+- The system terminating your app, for example to free memory.
 - App crashes — the daemon is not in your process.
 - OS reboots, in some cases — the OS resumes the task after the user logs back in.
+
+It does **not** survive a force-quit. If the user swipes the app away in the switcher, iOS cancels
+its background transfers and does not relaunch it
+([Apple's documentation](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/background(withidentifier:))).
+Enqueue unfinished transfers again at the next launch.
 
 When the download finishes, iOS relaunches the app long enough to deliver completion
 events to a delegate. The library exposes
@@ -184,8 +189,8 @@ Without `kmpworkmanager-http`, implement `IosServerTrustGate` and assign it to
 ## How cold-launch survival actually works (v2.5+)
 
 A common assumption is that the URL session manager keeps an in-memory map of
-`taskIdentifier → savePath`. **That assumption is wrong on iOS** — when the user
-swipes the app away and iOS later relaunches it to deliver a completion event, the
+`taskIdentifier → savePath`. **That assumption is wrong on iOS** — when iOS
+terminates the app and later relaunches it to deliver a completion event, the
 in-memory map is empty. Before v2.5.0 this exact bug caused completed downloads
 to be silently orphaned in `NSTemporaryDirectory`.
 
@@ -199,7 +204,7 @@ Time t=0    enqueueDownload() called
             ↓
             task.resume()                              ← daemon takes over
 
-Time t=N    User swipes the app away
+Time t=N    iOS terminates the app (e.g. to free memory)
             ↓
             App process dies; in-memory maps wiped
             ↓
