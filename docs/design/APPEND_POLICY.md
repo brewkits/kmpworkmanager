@@ -32,12 +32,18 @@ twice adds the steps twice.
    (`OverflowFileRegistry.chainStepKey`), and `register` deletes the file that was there before. Appended steps start at
    index 0 again, so appending to a chain whose first step has a large input deletes that input.
    **Fix:** put a random id of the enqueue into the key, `chainId#<enqueue>#stepIndex#taskIndex`. The key still starts
-   with `chainId#`, so `cancel(chainId)` finds all files.
+   with `chainId#`, so `cancel(chainId)` finds all files. The worker takes the path of the file from its input data
+   and does not rebuild the key, and `deleteOrphans` compares the key with the `id-` tag of the request, so nothing
+   else needs the random id.
 2. **`stepIndex` and `totalSteps` count within one enqueue.** History and telemetry of appended steps say "step 1 of 1".
    Counting over the whole chain needs a query before each enqueue and is racy. Proposal: leave it and document it.
 
 One difference to iOS stays: WorkManager also gives a step appended after a chain *succeeded* the output of its last
 step (`mergeOutputFromPreviousStep`). iOS has deleted that output by then. Proposal: document it.
+
+Chains and tasks share the names of WorkManager's unique work. With the id of a one-time task, the appended steps run
+after it. With the id of a periodic task they would never run: `enqueueChain` throws. An exact alarm with the same id
+is not work and is left alone, as with the other policies.
 
 The behaviour of `APPEND_OR_REPLACE` described here is taken from the WorkManager documentation. Tests must confirm it
 before anything is built on it.
@@ -55,8 +61,13 @@ A lock keyed by storage directory and chain id, shared by all `IosFileStorage` i
 - by `ChainRun` when it ends a chain (completed, given up, past its window): read the definition again. If it grew and
   the chain completed, go on with the new steps; else delete.
 
-So an append either happens before the end and is seen, or after it and starts a new chain. The same holds against
-`cancel` and `REPLACE`, which must take the lock too. For another process (an app extension on an App Group), the
+So an append either happens before the end and is seen, or after it and starts a new chain.
+
+`cancel` and `REPLACE` change the same files and take the lock too, but **only after** `ChainJobRegistry.cancel` has
+returned. It joins the run of the chain, which may be ending the chain without being cancellable, and so waiting for
+this lock. Nobody may join a run while holding it. Order of locks: chain lock, then `queueMutex`, then `enqueueMutex`.
+
+For another process (an app extension on an App Group), the
 read and write must happen inside one coordinated write of `IosFileCoordinator`. Tests cannot reach that path.
 
 `ChainJobRegistry.cancel` is **not** called for `APPEND`.
@@ -69,6 +80,7 @@ read and write must happen inside one coordinated write of `IosFileCoordinator`.
   it, and with a stale value the check for tasks that must not run twice is skipped, and the next wake-up is
   scheduled with the constraints of the first step.
 - Recompute `maxRetries`: a new step may ask for more.
+- `totalSteps` and `maxRetries` get a `// LIFECYCLE:` comment that says when they change.
 
 ### 3.3 Enqueue
 
@@ -85,7 +97,7 @@ read and write must happen inside one coordinated write of `IosFileCoordinator`.
 lives long would use it up through unrelated failures and be given up **with everything that waits**. Android counts per
 step.
 
-**Proposal:** reset `retryCount` when a step completes, for all chains. This matches Android and needs no new state. It
+**Proposal:** reset `retryCount` when a step completes, for all chains, with a `// LIFECYCLE:` comment on the field. This matches Android and needs no new state. It
 is a change for chains without `APPEND`: they can try more often in total than before.
 
 ### 3.5 Size
@@ -110,11 +122,13 @@ Policy against state, on both platforms where it applies:
 
 Invariants:
 
-- every appended step runs exactly once, or the chain is reported as failed or was cancelled;
+- unless the chain fails or is cancelled, no appended step is skipped, and none runs again once its completion was
+  recorded;
 - the order of steps is the order of the appends;
 - no overflow file of a waiting step is deleted;
 - many appends while the executor runs lose nothing (run repeatedly);
-- after a kill at any point, the chain resumes with all steps.
+- after a kill at any point, the chain resumes with all steps;
+- `REPLACE` and `cancel` while a chain is ending do not hang, and leave nothing of the old chain.
 
 ## 6. Order of work
 
