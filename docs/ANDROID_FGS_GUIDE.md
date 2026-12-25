@@ -158,10 +158,10 @@ scheduler.enqueue(
 For apps that target Android 15, all `dataSync` services of an app together may run 6 hours in 24 hours. The same goes
 for `mediaProcessing`, counted separately. The time starts anew when the user brings the app to the foreground.
 
-- When the time is up, the service has a few seconds to stop. WorkManager 2.9, which this library brings, does not stop
-  it, and **the app crashes**. WorkManager does since 2.10, so if your heavy tasks may run that long, add a newer version
-  to your app: `implementation("androidx.work:work-runtime-ktx:2.10.5")`.
-- After that, a heavy task cannot start its service. It is tried again later, see `maxRetries`.
+- When the time is up, WorkManager stops the service and the task: your worker is cancelled, and the task is tried again
+  later. That does not count for `maxRetries`. Up to 3.5.1, which came with WorkManager 2.9, **the app crashed**.
+- Until then, a heavy task cannot start its service when the app is in the background. Such an attempt does count, so a
+  low `maxRetries` may be used up before the time starts anew.
 
 It is better not to get there: split long work into several tasks.
 

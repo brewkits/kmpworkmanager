@@ -251,7 +251,7 @@ class BugFixes_v350_AndroidTest {
         )
         // Merging is the assertion — build() throws when the result exceeds the cap. The size
         // check pins the remaining headroom so a later budget bump cannot quietly eat it.
-        val size = Data.toByteArrayInternal(merged).size
+        val size = merged.toByteArray().size
         assertTrue(
             size <= NativeTaskScheduler.MAX_WORK_DATA_BYTES,
             "a worst-case chain hop serialized to $size bytes, over WorkManager's " +

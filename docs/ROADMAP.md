@@ -12,11 +12,8 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
 A review of the whole library, and fixes for what it found. The
 [release notes](./release-notes/v3.5.2-RELEASE-NOTES.md) have the list. Left open on purpose:
 
-- ⏳ **WorkManager 2.10** — 2.9 does not stop a foreground service that has used up Android 15's 6 hours, and the app
-  crashes. An update would force consumers to compile against API 35, so it goes into 4.0. Until then, apps can add
-  2.10 themselves, see [ANDROID_FGS_GUIDE.md](./ANDROID_FGS_GUIDE.md#4-android-15-6-hours-a-day).
 - 💭 **`SCHEDULE_EXACT_ALARM` in the library's manifest** — every app gets it, whether it uses exact alarms or not.
-  Removing it breaks those that do.
+  Removing it breaks those that do, so it goes into 4.0.
 - 💭 **Alarms that came due while the device was off** are not made up for (Android).
 - 💭 **Limits of 10 MB for uploads and 50 MB for downloads** are fixed.
 - 💭 **`onChain…` telemetry on Android**, and a public `WorkerDiagnostics` on iOS.

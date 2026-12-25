@@ -447,7 +447,7 @@ assertTrue(fakeScheduler.cancelledIds.isEmpty())
 | | |
 |---|---|
 | Kotlin | 2.1.0+ |
-| Android | 8.0+ (API 26) |
+| Android | 8.0+ (API 26), `compileSdk` 35+ |
 | iOS | 13.0+ |
 | Gradle | 8.0+ |
 
