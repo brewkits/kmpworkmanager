@@ -60,9 +60,6 @@ interface BackgroundTaskScheduler {
      * scheduler.cancelByTag("user-123")
      * ```
      *
-     * **Not supported for [TaskTrigger.Exact]** on Android: exact alarms run through
-     * `AlarmManager` rather than WorkManager and are not tag-indexed. Cancel those by id.
-     *
      * Has a no-op default so that adding this method does not break existing third-party
      * implementations of this interface (test doubles in particular). Real schedulers
      * override it; the default logs nothing and cancels nothing.

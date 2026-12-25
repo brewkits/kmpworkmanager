@@ -12,6 +12,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkRequest
 import dev.brewkits.kmpworkmanager.KmpWorkManagerRuntime
 import dev.brewkits.kmpworkmanager.background.domain.*
 import dev.brewkits.kmpworkmanager.utils.LogTags
@@ -385,11 +386,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
                 .setInitialDelay(effectiveInitialDelayMs, TimeUnit.MILLISECONDS)
                 .setConstraints(wmConstraints)
                 .setInputData(workData)
-                .setBackoffCriteria(
-                    constraints.toWorkManagerBackoffPolicy(),
-                    jitteredBackoffDelayMs(constraints),
-                    TimeUnit.MILLISECONDS
-                )
+                .applyBackoff(constraints)
                 .addTag(TAG_KMP_TASK)
                 .addTag("type-periodic")
                 .addTag("id-$id")
@@ -577,11 +574,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         builder.setInitialDelay(initialDelayMs, TimeUnit.MILLISECONDS)
             .setConstraints(wmConstraints)
             .setInputData(workData)
-            .setBackoffCriteria(
-                constraints.toWorkManagerBackoffPolicy(),
-                jitteredBackoffDelayMs(constraints),
-                TimeUnit.MILLISECONDS
-            )
+            .applyBackoff(constraints)
             .addTag(TAG_KMP_TASK)
             .addTag("type-$taskType")
             .addTag("id-$id")
@@ -761,6 +754,18 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         block?.invoke(builder)
         return builder.build()
     }
+
+    /** WorkManager refuses a request that has a backoff policy and waits for an idle device. */
+    private fun <B : WorkRequest.Builder<B, *>> B.applyBackoff(constraints: Constraints): B =
+        if (SystemConstraint.DEVICE_IDLE in constraints.systemConstraints) {
+            this
+        } else {
+            setBackoffCriteria(
+                constraints.toWorkManagerBackoffPolicy(),
+                jitteredBackoffDelayMs(constraints),
+                TimeUnit.MILLISECONDS
+            )
+        }
 
     /**
      * The configured backoff base, spread by [BackoffJitter] so installs that failed together

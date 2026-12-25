@@ -11,8 +11,9 @@ import kotlinx.serialization.Serializable
  * platform support and scheduling characteristics.
  *
  * Platform Support Matrix:
- * - Periodic, OneTime, Exact, Windowed: ✅ Android ✅ iOS
- * - ContentUri, Battery*, Storage*, DeviceIdle: ✅ Android only
+ * - Periodic, OneTime, Windowed: ✅ Android ✅ iOS
+ * - Exact: ✅ Android, ⚠️ iOS shows a notification by default, see [ExactAlarmIOSBehavior]
+ * - ContentUri: ✅ Android only
  *
  * **Note on Windowed (iOS)**: iOS's BGTaskScheduler only accepts `earliest`, via
  * `earliestBeginDate`, so the OS cannot be asked to run the task *before* `latest` — it still
