@@ -161,7 +161,7 @@ Still open from the same parity analysis, in rough priority order:
   Covered by `V340QueryTasksAndroidTest` (8 cases) and `V340QueryIosTasksTest` (11 cases,
   including the terminal-id-loses-filterability limitation and the executing-chain-still-has-
   a-definition case).
-- ⏳ **`ExistingPolicy.APPEND`** — append steps to a chain that is already queued or
+- ⏳ **`ExistingPolicy.APPEND`** (3.6.0, [design](./design/APPEND_POLICY.md), not yet approved) — append steps to a chain that is already queued or
   running. Android maps to `ExistingWorkPolicy.APPEND`/`APPEND_OR_REPLACE` directly; iOS
   needs real design work, and **an earlier analysis of this got it wrong in a way worth
   recording**:
