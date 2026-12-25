@@ -3,6 +3,7 @@ package dev.brewkits.kmpworkmanager.background.domain
 import kotlin.concurrent.AtomicInt
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Network.nw_path_get_status
+import platform.Network.nw_path_is_expensive
 import platform.Network.nw_path_monitor_create
 import platform.Network.nw_path_monitor_set_queue
 import platform.Network.nw_path_monitor_set_update_handler
@@ -29,11 +30,15 @@ internal object IosNetworkReachability {
     // 1 = reachable, 0 = not reachable. Seeded to 1 (see KDoc).
     private val reachable = AtomicInt(1)
 
+    // 1 = cellular or a personal hotspot. 0 until known, so that work is not held back for nothing.
+    private val metered = AtomicInt(0)
+
     private val monitor by lazy {
         nw_path_monitor_create().also { m ->
             nw_path_monitor_set_update_handler(m) { path ->
                 val satisfied = nw_path_get_status(path) == nw_path_status_satisfied
                 reachable.value = if (satisfied) 1 else 0
+                metered.value = if (satisfied && nw_path_is_expensive(path)) 1 else 0
             }
             nw_path_monitor_set_queue(m, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT.toLong(), 0u))
             nw_path_monitor_start(m)
@@ -41,19 +46,22 @@ internal object IosNetworkReachability {
     }
 
     /**
-     * Snapshot of current reachability. Starts the monitor lazily on first call.
-     *
-     * In a test environment the monitor is NOT started: NWPathMonitor's update handler
-     * fires on a background GCD queue and outlives the per-class test process teardown,
-     * which Kotlin/Native surfaces as a process-level crash unattributed to any test
-     * (it made the whole iosSimulatorArm64Test run flaky). Tests get the conservative
-     * `true` seed instead. Detection mirrors [IosFileCoordinator]'s test-env short-circuit.
+     * Starts watching the network. Called when the library starts, because the first answer takes a
+     * moment. Not in tests: the update handler outlives them, which Kotlin/Native reports as a crash of
+     * the whole test process.
      */
+    fun start() {
+        if (!dev.brewkits.kmpworkmanager.utils.IosTestEnvironment.isTestEnvironment) monitor
+    }
+
     fun isReachable(): Boolean {
-        if (dev.brewkits.kmpworkmanager.utils.IosTestEnvironment.isTestEnvironment) {
-            return reachable.value == 1
-        }
-        monitor // touch to start lazily
+        start()
         return reachable.value == 1
+    }
+
+    /** Whether the connection costs money: cellular, or the personal hotspot of another device. */
+    fun isMetered(): Boolean {
+        start()
+        return metered.value == 1
     }
 }

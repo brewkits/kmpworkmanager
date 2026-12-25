@@ -2,6 +2,7 @@ package dev.brewkits.kmpworkmanager.background.data
 
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainDefinitionStore
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainQueueRepository
+import dev.brewkits.kmpworkmanager.background.data.storage.ChainWake
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainProgressStore
 import dev.brewkits.kmpworkmanager.background.data.storage.StorageMaintenance
 import dev.brewkits.kmpworkmanager.background.data.storage.StorageFileIo
@@ -418,6 +419,16 @@ constructor(
     /** Enqueue a single task ID onto the dynamic-task queue. */
     suspend fun enqueueTask(id: String) = chainQueue.enqueueTask(id)
 
+    internal suspend fun takeChain(): String? = chainQueue.takeChain()
+
+    internal suspend fun finishChain(chainId: String) = chainQueue.finishChain(chainId)
+
+    internal suspend fun isChainPending(chainId: String): Boolean = chainQueue.isChainPending(chainId)
+
+    internal suspend fun restoreInterruptedChains() = chainQueue.restoreInterruptedChains()
+
+    internal suspend fun getNextChainWake(): ChainWake? = chainQueue.getNextChainWake()
+
     internal suspend fun putBackChain(chainId: String) = chainQueue.putBackChain(chainId)
 
     internal suspend fun putBackTask(id: String) = chainQueue.putBackTask(id)
@@ -622,6 +633,8 @@ constructor(
      * @return The progress state, or null if no progress file exists or is corrupt
      */
     fun loadChainProgress(chainId: String): ChainProgress? = progressStore.loadChainProgress(chainId)
+
+    internal fun hasChainProgressFile(chainId: String): Boolean = progressStore.hasFile(chainId)
 
     /**
      * Returns `true` (and clears the flag) if this chain's progress file was deleted by

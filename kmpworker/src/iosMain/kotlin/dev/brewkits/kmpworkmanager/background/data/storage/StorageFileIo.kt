@@ -18,6 +18,7 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileManagerItemReplacementWithoutDeletingBackupItem
 import platform.Foundation.NSFileProtectionCompleteUntilFirstUserAuthentication
 import platform.Foundation.NSFileProtectionKey
+import platform.Foundation.NSISOLatin1StringEncoding
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
 import platform.Foundation.NSUUID
@@ -146,6 +147,11 @@ internal class StorageFileIo(
                 encoding = NSUTF8StringEncoding,
                 error = errorPtr.ptr
             )
+            // Every readable file is valid Latin-1. So this one is damaged, not locked, and waiting would
+            // not help. The caller finds out when it parses the empty text.
+            if (result == null && NSString.stringWithContentsOfFile(path, NSISOLatin1StringEncoding, null) != null) {
+                return@memScoped ""
+            }
             // Check NSError so callers can distinguish "file not found"
             // from "file exists but unreadable" (iCloud placeholder, permissions, etc.)
             errorPtr.value?.let { error ->

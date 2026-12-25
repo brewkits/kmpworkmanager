@@ -13,6 +13,7 @@ import dev.brewkits.kmpworkmanager.background.data.SingleTaskExecutor
 import dev.brewkits.kmpworkmanager.background.domain.BackgroundTaskScheduler
 import dev.brewkits.kmpworkmanager.background.domain.BgTaskIdProvider
 import dev.brewkits.kmpworkmanager.background.domain.ExecutionRecord
+import dev.brewkits.kmpworkmanager.background.domain.IosNetworkReachability
 import dev.brewkits.kmpworkmanager.background.domain.TaskEventManager
 import dev.brewkits.kmpworkmanager.background.domain.WorkerFactory
 import dev.brewkits.kmpworkmanager.persistence.EventStore
@@ -125,6 +126,7 @@ internal class IosServiceRegistry(
      * file I/O happens on the init thread.
      */
     fun createEagerServices() {
+        IosNetworkReachability.start()
         TaskEventManager.initialize(eventStore)
         KmpWorkManagerRuntime.setHistoryStore(executionHistoryStore)
         // Off the init thread because it does file I/O. Order does not matter: the store

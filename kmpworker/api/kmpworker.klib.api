@@ -233,6 +233,7 @@ final enum class dev.brewkits.kmpworkmanager.workers.config/HttpMethod : kotlin/
 
 abstract interface dev.brewkits.kmpworkmanager.background.data/IosNetworkStateProvider { // dev.brewkits.kmpworkmanager.background.data/IosNetworkStateProvider|null[0]
     abstract fun isNetworkCellular(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/IosNetworkStateProvider.isNetworkCellular|isNetworkCellular(){}[0]
+    open fun isNetworkAvailable(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/IosNetworkStateProvider.isNetworkAvailable|isNetworkAvailable(){}[0]
 }
 
 abstract interface dev.brewkits.kmpworkmanager.background.data/IosWorker : dev.brewkits.kmpworkmanager.background.domain/Worker { // dev.brewkits.kmpworkmanager.background.data/IosWorker|null[0]
@@ -679,7 +680,7 @@ final class dev.brewkits.kmpworkmanager.background.data/ChainExecutor { // dev.b
 }
 
 final class dev.brewkits.kmpworkmanager.background.data/ChainProgress { // dev.brewkits.kmpworkmanager.background.data/ChainProgress|null[0]
-    constructor <init>(kotlin/Int = ..., kotlin/String, kotlin/Int, kotlin.collections/List<kotlin/Int> = ..., kotlin.collections/Map<kotlin/Int, kotlin.collections/List<kotlin/Int>> = ..., kotlin/Int? = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/Map<kotlin/Int, kotlin/Int> = ...) // dev.brewkits.kmpworkmanager.background.data/ChainProgress.<init>|<init>(kotlin.Int;kotlin.String;kotlin.Int;kotlin.collections.List<kotlin.Int>;kotlin.collections.Map<kotlin.Int,kotlin.collections.List<kotlin.Int>>;kotlin.Int?;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.collections.Map<kotlin.Int,kotlin.Int>){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin/String, kotlin/Int, kotlin.collections/List<kotlin/Int> = ..., kotlin.collections/Map<kotlin/Int, kotlin.collections/List<kotlin/Int>> = ..., kotlin/Int? = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/Map<kotlin/Int, kotlin/Int> = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlinx.serialization.json/JsonObject? = ..., kotlin.collections/Map<kotlin/Int, kotlinx.serialization.json/JsonObject> = ..., kotlin/Long? = ..., kotlin/Long? = ...) // dev.brewkits.kmpworkmanager.background.data/ChainProgress.<init>|<init>(kotlin.Int;kotlin.String;kotlin.Int;kotlin.collections.List<kotlin.Int>;kotlin.collections.Map<kotlin.Int,kotlin.collections.List<kotlin.Int>>;kotlin.Int?;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.collections.Map<kotlin.Int,kotlin.Int>;kotlin.Boolean;kotlin.Boolean;kotlinx.serialization.json.JsonObject?;kotlin.collections.Map<kotlin.Int,kotlinx.serialization.json.JsonObject>;kotlin.Long?;kotlin.Long?){}[0]
 
     final val chainId // dev.brewkits.kmpworkmanager.background.data/ChainProgress.chainId|{}chainId[0]
         final fun <get-chainId>(): kotlin/String // dev.brewkits.kmpworkmanager.background.data/ChainProgress.chainId.<get-chainId>|<get-chainId>(){}[0]
@@ -689,24 +690,42 @@ final class dev.brewkits.kmpworkmanager.background.data/ChainProgress { // dev.b
         final fun <get-completedTasksInSteps>(): kotlin.collections/Map<kotlin/Int, kotlin.collections/List<kotlin/Int>> // dev.brewkits.kmpworkmanager.background.data/ChainProgress.completedTasksInSteps.<get-completedTasksInSteps>|<get-completedTasksInSteps>(){}[0]
     final val crashAttemptCount // dev.brewkits.kmpworkmanager.background.data/ChainProgress.crashAttemptCount|{}crashAttemptCount[0]
         final fun <get-crashAttemptCount>(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.crashAttemptCount.<get-crashAttemptCount>|<get-crashAttemptCount>(){}[0]
+    final val isQuarantined // dev.brewkits.kmpworkmanager.background.data/ChainProgress.isQuarantined|{}isQuarantined[0]
+        final fun <get-isQuarantined>(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/ChainProgress.isQuarantined.<get-isQuarantined>|<get-isQuarantined>(){}[0]
+    final val isRunning // dev.brewkits.kmpworkmanager.background.data/ChainProgress.isRunning|{}isRunning[0]
+        final fun <get-isRunning>(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/ChainProgress.isRunning.<get-isRunning>|<get-isRunning>(){}[0]
     final val lastError // dev.brewkits.kmpworkmanager.background.data/ChainProgress.lastError|{}lastError[0]
         final fun <get-lastError>(): kotlin/String? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.lastError.<get-lastError>|<get-lastError>(){}[0]
     final val lastFailedStep // dev.brewkits.kmpworkmanager.background.data/ChainProgress.lastFailedStep|{}lastFailedStep[0]
         final fun <get-lastFailedStep>(): kotlin/Int? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.lastFailedStep.<get-lastFailedStep>|<get-lastFailedStep>(){}[0]
     final val maxRetries // dev.brewkits.kmpworkmanager.background.data/ChainProgress.maxRetries|{}maxRetries[0]
         final fun <get-maxRetries>(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.maxRetries.<get-maxRetries>|<get-maxRetries>(){}[0]
+    final val recheckAtMs // dev.brewkits.kmpworkmanager.background.data/ChainProgress.recheckAtMs|{}recheckAtMs[0]
+        final fun <get-recheckAtMs>(): kotlin/Long? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.recheckAtMs.<get-recheckAtMs>|<get-recheckAtMs>(){}[0]
+    final val retryAtMs // dev.brewkits.kmpworkmanager.background.data/ChainProgress.retryAtMs|{}retryAtMs[0]
+        final fun <get-retryAtMs>(): kotlin/Long? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.retryAtMs.<get-retryAtMs>|<get-retryAtMs>(){}[0]
     final val retryCount // dev.brewkits.kmpworkmanager.background.data/ChainProgress.retryCount|{}retryCount[0]
         final fun <get-retryCount>(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.retryCount.<get-retryCount>|<get-retryCount>(){}[0]
     final val schemaVersion // dev.brewkits.kmpworkmanager.background.data/ChainProgress.schemaVersion|{}schemaVersion[0]
         final fun <get-schemaVersion>(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.schemaVersion.<get-schemaVersion>|<get-schemaVersion>(){}[0]
+    final val stepOutput // dev.brewkits.kmpworkmanager.background.data/ChainProgress.stepOutput|{}stepOutput[0]
+        final fun <get-stepOutput>(): kotlinx.serialization.json/JsonObject? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.stepOutput.<get-stepOutput>|<get-stepOutput>(){}[0]
     final val stepRetryCounts // dev.brewkits.kmpworkmanager.background.data/ChainProgress.stepRetryCounts|{}stepRetryCounts[0]
         final fun <get-stepRetryCounts>(): kotlin.collections/Map<kotlin/Int, kotlin/Int> // dev.brewkits.kmpworkmanager.background.data/ChainProgress.stepRetryCounts.<get-stepRetryCounts>|<get-stepRetryCounts>(){}[0]
+    final val taskOutputs // dev.brewkits.kmpworkmanager.background.data/ChainProgress.taskOutputs|{}taskOutputs[0]
+        final fun <get-taskOutputs>(): kotlin.collections/Map<kotlin/Int, kotlinx.serialization.json/JsonObject> // dev.brewkits.kmpworkmanager.background.data/ChainProgress.taskOutputs.<get-taskOutputs>|<get-taskOutputs>(){}[0]
     final val totalSteps // dev.brewkits.kmpworkmanager.background.data/ChainProgress.totalSteps|{}totalSteps[0]
         final fun <get-totalSteps>(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.totalSteps.<get-totalSteps>|<get-totalSteps>(){}[0]
 
     final fun component1(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component1|component1(){}[0]
     final fun component10(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component10|component10(){}[0]
     final fun component11(): kotlin.collections/Map<kotlin/Int, kotlin/Int> // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component11|component11(){}[0]
+    final fun component12(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component12|component12(){}[0]
+    final fun component13(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component13|component13(){}[0]
+    final fun component14(): kotlinx.serialization.json/JsonObject? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component14|component14(){}[0]
+    final fun component15(): kotlin.collections/Map<kotlin/Int, kotlinx.serialization.json/JsonObject> // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component15|component15(){}[0]
+    final fun component16(): kotlin/Long? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component16|component16(){}[0]
+    final fun component17(): kotlin/Long? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component17|component17(){}[0]
     final fun component2(): kotlin/String // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component2|component2(){}[0]
     final fun component3(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component3|component3(){}[0]
     final fun component4(): kotlin.collections/List<kotlin/Int> // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component4|component4(){}[0]
@@ -715,7 +734,7 @@ final class dev.brewkits.kmpworkmanager.background.data/ChainProgress { // dev.b
     final fun component7(): kotlin/String? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component7|component7(){}[0]
     final fun component8(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component8|component8(){}[0]
     final fun component9(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component9|component9(){}[0]
-    final fun copy(kotlin/Int = ..., kotlin/String = ..., kotlin/Int = ..., kotlin.collections/List<kotlin/Int> = ..., kotlin.collections/Map<kotlin/Int, kotlin.collections/List<kotlin/Int>> = ..., kotlin/Int? = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/Map<kotlin/Int, kotlin/Int> = ...): dev.brewkits.kmpworkmanager.background.data/ChainProgress // dev.brewkits.kmpworkmanager.background.data/ChainProgress.copy|copy(kotlin.Int;kotlin.String;kotlin.Int;kotlin.collections.List<kotlin.Int>;kotlin.collections.Map<kotlin.Int,kotlin.collections.List<kotlin.Int>>;kotlin.Int?;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.collections.Map<kotlin.Int,kotlin.Int>){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/String = ..., kotlin/Int = ..., kotlin.collections/List<kotlin/Int> = ..., kotlin.collections/Map<kotlin/Int, kotlin.collections/List<kotlin/Int>> = ..., kotlin/Int? = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/Map<kotlin/Int, kotlin/Int> = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlinx.serialization.json/JsonObject? = ..., kotlin.collections/Map<kotlin/Int, kotlinx.serialization.json/JsonObject> = ..., kotlin/Long? = ..., kotlin/Long? = ...): dev.brewkits.kmpworkmanager.background.data/ChainProgress // dev.brewkits.kmpworkmanager.background.data/ChainProgress.copy|copy(kotlin.Int;kotlin.String;kotlin.Int;kotlin.collections.List<kotlin.Int>;kotlin.collections.Map<kotlin.Int,kotlin.collections.List<kotlin.Int>>;kotlin.Int?;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.collections.Map<kotlin.Int,kotlin.Int>;kotlin.Boolean;kotlin.Boolean;kotlinx.serialization.json.JsonObject?;kotlin.collections.Map<kotlin.Int,kotlinx.serialization.json.JsonObject>;kotlin.Long?;kotlin.Long?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/ChainProgress.equals|equals(kotlin.Any?){}[0]
     final fun getCompletionPercentage(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.getCompletionPercentage|getCompletionPercentage(){}[0]
     final fun getNextStepIndex(): kotlin/Int? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.getNextStepIndex|getNextStepIndex(){}[0]
@@ -764,6 +783,7 @@ final class dev.brewkits.kmpworkmanager.background.data/CorruptQueueException : 
 final class dev.brewkits.kmpworkmanager.background.data/DefaultIosNetworkStateProvider : dev.brewkits.kmpworkmanager.background.data/IosNetworkStateProvider { // dev.brewkits.kmpworkmanager.background.data/DefaultIosNetworkStateProvider|null[0]
     constructor <init>() // dev.brewkits.kmpworkmanager.background.data/DefaultIosNetworkStateProvider.<init>|<init>(){}[0]
 
+    final fun isNetworkAvailable(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/DefaultIosNetworkStateProvider.isNetworkAvailable|isNetworkAvailable(){}[0]
     final fun isNetworkCellular(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/DefaultIosNetworkStateProvider.isNetworkCellular|isNetworkCellular(){}[0]
 }
 

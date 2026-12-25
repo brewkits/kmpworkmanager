@@ -206,7 +206,48 @@ internal class ChainQueueRepository(
         Logger.v(LogTags.CHAIN, "Enqueued chain $chainId. Queue size (disk): $currentSize → ${currentSize + 1}")
     }
 
-    /** Returns a chain that was taken with [dequeueChain]. Not subject to the limits for new ones. */
+    /** Like [dequeueChain], for the executor: if the app is killed, [restoreInterruptedChains] puts it back. */
+    suspend fun takeChain(): String? = queue.take()
+
+    /** The chain from [takeChain] is finished, or somebody else takes care of it. */
+    suspend fun finishChain(chainId: String) = queue.finish(chainId)
+
+    /** Whether the chain is waiting in the queue or running in this process. */
+    suspend fun isChainPending(chainId: String): Boolean = queue.isPending(chainId)
+
+    /** Puts chains that were running when the app was killed back at the front of the queue. */
+    suspend fun restoreInterruptedChains() {
+        val restored = queue.restoreTaken()
+        if (restored.isNotEmpty()) Logger.w(LogTags.CHAIN, "Resuming after the app was killed: $restored")
+    }
+
+    /** When and for what to wake up next for the chains in the queue. `null` if there are none. */
+    suspend fun getNextChainWake(): ChainWake? {
+        val now = (NSDate().timeIntervalSince1970 * 1000).toLong()
+        var wake: ChainWake? = null
+        for (chainId in queue.getAllItems()) {
+            val saved = progress.loadChainProgress(chainId)
+            val constraints = definitions.loadChainDefinition(chainId)
+                ?.getOrNull(saved?.getNextStepIndex() ?: 0)?.map { it.constraints }.orEmpty()
+            val needsNetwork = constraints.any { it?.requiresNetwork == true || it?.requiresUnmeteredNetwork == true }
+            val next = ChainWake(
+                delayMs = ((saved?.retryAtMs ?: saved?.recheckAtMs ?: now) - now).coerceAtLeast(0),
+                requiresNetwork = needsNetwork,
+                requiresCharging = constraints.any { it?.requiresCharging == true }
+            )
+            wake = wake?.let {
+                ChainWake(
+                    minOf(it.delayMs, next.delayMs),
+                    it.requiresNetwork && next.requiresNetwork,
+                    it.requiresCharging && next.requiresCharging
+                )
+            } ?: next
+            if (wake == ChainWake(0, requiresNetwork = false, requiresCharging = false)) return wake
+        }
+        return wake
+    }
+
+    /** Returns a chain that was taken with [takeChain]. Not subject to the limits for new ones. */
     suspend fun putBackChain(chainId: String) = queue.putBack(chainId)
 
     /** Returns a task that was taken with [dequeueTask]. Not subject to the limits for new ones. */
@@ -525,3 +566,9 @@ internal class ChainQueueRepository(
         const val MAX_TRANSACTION_LOG_BYTES = 256L * 1024
     }
 }
+
+/**
+ * What to ask iOS for so that at least one chain can run. The constraints are only those that all of
+ * them have: a chain without them must not wait for them.
+ */
+internal data class ChainWake(val delayMs: Long, val requiresNetwork: Boolean, val requiresCharging: Boolean)

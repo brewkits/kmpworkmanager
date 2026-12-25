@@ -2,6 +2,7 @@
 
 package dev.brewkits.kmpworkmanager.background.data
 
+import dev.brewkits.kmpworkmanager.background.data.storage.ChainWake
 import dev.brewkits.kmpworkmanager.KmpWorkManagerRuntime
 import dev.brewkits.kmpworkmanager.background.domain.*
 import dev.brewkits.kmpworkmanager.utils.Logger
@@ -235,6 +236,12 @@ public class NativeTaskScheduler(
                 // 2. Perform periodic maintenance (cleanup stale files, orphaned definitions)
                 // Periodic maintenance is triggered by IosFileStorage init block.
                 fileStorage.performMaintenanceTasks()
+
+                // 3. The request for a BGTask that iOS had started is used up, so chains that were waiting
+                //    or running when the app was killed need another one. Before migrationComplete, so that
+                //    nothing is enqueued meanwhile.
+                fileStorage.restoreInterruptedChains()
+                if (!isTestMode) fileStorage.getNextChainWake()?.let { submitChainExecutor(it) }
             } catch (e: Exception) {
                 Logger.e(LogTags.SCHEDULER, "Storage initialization error", e)
             } finally {
@@ -1400,15 +1407,15 @@ public class NativeTaskScheduler(
 
         if (fileStorage.chainExists(chainId)) {
             if (!chainPolicyIsReplace) {
-                // KEEP: leave the existing chain untouched.
-                Logger.i(LogTags.CHAIN, "Chain $chainId already exists, KEEP policy - skipping")
+                keepChain(chainId)
                 return
             }
             Logger.i(LogTags.CHAIN, "Chain $chainId exists, $policy policy - using atomic replace...")
             try {
                 fileStorage.replaceChainAtomic(chainId, steps)
                 Logger.i(LogTags.CHAIN, "✅ Chain $chainId replaced atomically")
-                return // Early return - atomic operation already enqueued
+                submitChainExecutor()
+                return
             } catch (e: Exception) {
                 Logger.e(LogTags.CHAIN, "Failed to replace chain $chainId atomically", e)
                 throw e
@@ -1427,47 +1434,38 @@ public class NativeTaskScheduler(
             throw e
         }
 
-        // 3. Schedule the generic chain executor task
-        // ChainExecutor should be created with BGTaskType.PROCESSING in the handler.
-        // requiresNetworkConnectivity is false: individual workers handle their own
-        // network requirements; the chain executor itself does not need connectivity.
-        val request = BGProcessingTaskRequest(identifier = CHAIN_EXECUTOR_IDENTIFIER).apply {
-            earliestBeginDate = NSDate().dateByAddingTimeInterval(1.0)
-            requiresNetworkConnectivity = false
-        }
+        submitChainExecutor()
+    }
 
+    /** With KEEP the chain that is there stays. If nothing would ever run it, it goes back to the queue. */
+    private suspend fun keepChain(chainId: String) {
+        if (fileStorage.isChainPending(chainId) || fileStorage.loadChainProgress(chainId)?.isQuarantined == true) {
+            Logger.i(LogTags.CHAIN, "Chain $chainId already exists, KEEP policy - skipping")
+            return
+        }
+        Logger.w(LogTags.CHAIN, "Chain $chainId exists but was not in the queue, putting it back")
+        fileStorage.putBackChain(chainId)
+        submitChainExecutor()
+    }
+
+    /** Asks iOS to run the chain executor. Without [wake] as soon as possible, for a chain that is new. */
+    private fun submitChainExecutor(wake: ChainWake = ChainWake(0, requiresNetwork = false, requiresCharging = false)) {
         // iOS Simulator Fallback for Chains
         if (isSimulator) {
             Logger.w(LogTags.CHAIN, "iOS Simulator detected — BGTaskScheduler is unavailable.")
-            
             if (chainExecutor != null) {
                 Logger.i(LogTags.CHAIN, "Simulator fallback: executing chain batch immediately")
                 backgroundScope.launch {
-                    delay(1000) // Small delay to mimic earliestBeginDate
+                    delay(maxOf(1000, wake.delayMs)) // Small delay to mimic earliestBeginDate
                     chainExecutor.resetShutdownState()
-                    chainExecutor.executeChainsInBatch(
-                        maxChains = 3, 
-                        totalTimeoutMs = chainExecutor.chainTimeout
-                    )
+                    chainExecutor.executeChainsInBatch(maxChains = 3, totalTimeoutMs = chainExecutor.chainTimeout)
                 }
-                return
             } else {
                 Logger.e(LogTags.CHAIN, "Simulator fallback failed: chainExecutor not provided to NativeTaskScheduler")
-                // Fall through to OS call which will fail with error 1
             }
+            return
         }
-
-        memScoped {
-            val errorPtr = alloc<ObjCObjectVar<NSError?>>()
-            val success = BGTaskScheduler.sharedScheduler.submitTaskRequest(request, errorPtr.ptr)
-
-            if (success) {
-                Logger.i(LogTags.CHAIN, "Successfully submitted chain executor task")
-            } else {
-                val error = errorPtr.value
-                Logger.e(LogTags.CHAIN, "Failed to submit chain executor: ${error?.localizedDescription}")
-            }
-        }
+        IosBackgroundTaskHandler.submitChainExecutorRequest(wake)
     }
 
     override fun cancel(id: String) {

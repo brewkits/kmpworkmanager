@@ -9,6 +9,8 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
+import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.update
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -39,7 +41,8 @@ import kotlin.concurrent.AtomicReference
  * ```
  * queue/
  * ├── queue.jsonl       # Records, only ever appended to or replaced as a whole. See [QueueFile]
- * └── head_pointer.txt  # Index of the first record that was not taken yet
+ * ├── head_pointer.txt  # Index of the first record that was not taken yet
+ * └── taken/            # An empty file for each item that someone works on. See [take]
  * ```
  *
  * Enqueue and dequeue cost the same however long the queue is: the positions of the records are kept in
@@ -64,6 +67,7 @@ internal class AppendOnlyQueue(
     private val directory = baseDirectoryURL.path ?: error("Queue directory has no path")
     private val queueURL = NSURL.fileURLWithPath("$directory/queue.jsonl")
     private val headPath = "$directory/head_pointer.txt"
+    private val takenDirectory = "$directory/taken"
     private val file = QueueFile("$directory/queue.jsonl")
     private val mutex = mutexFor(directory)
     private val isCompacting = AtomicInt(0)
@@ -105,7 +109,55 @@ internal class AppendOnlyQueue(
     }
 
     /** Like [enqueue] for an item that was already accepted once, so it is not refused when space is low. */
-    suspend fun putBack(item: String) = withContext(NonCancellable) { locked(write = true) { add(item) } }
+    suspend fun putBack(item: String) = withContext(NonCancellable) {
+        locked(write = true) {
+            add(item)
+            forgetTaken(item)
+        }
+    }
+
+    /** The work on an item from [take] is over. */
+    suspend fun finish(item: String) = withContext(NonCancellable) { locked(write = true) { forgetTaken(item) } }
+
+    /** Whether the item is waiting in the queue or somebody in this process works on it. */
+    suspend fun isPending(item: String): Boolean =
+        locked(write = false) { "$directory $item" in taken.value || item in file.readFrom(head()) }
+
+    /**
+     * Puts the items that a process had taken when it ended back at the front. Returns them.
+     */
+    suspend fun restoreTaken(): List<String> = locked(write = true) {
+        val names = NSFileManager.defaultManager.contentsOfDirectoryAtPath(takenDirectory, null).orEmpty()
+        val left = names.map { (it as String).removeSuffix(TAKEN_SUFFIX).decodeFromPathComponent() }
+            .filter { "$directory $it" !in taken.value }
+        if (left.isNotEmpty()) {
+            val waiting = file.readFrom(head()).filterNotNull()
+            val missing = left - waiting.toSet()
+            if (missing.isNotEmpty()) replace(missing + waiting)
+            left.forEach { forgetTaken(it) }
+            missing
+        } else {
+            left
+        }
+    }
+
+    /** Written before the head moves on, so that at every moment the item is in the queue or here. */
+    private fun recordTaken(item: String) {
+        val files = NSFileManager.defaultManager
+        files.createDirectoryAtPath(takenDirectory, true, null, null)
+        if (!files.createFileAtPath(takenPath(item), null, null)) {
+            Logger.w(LogTags.QUEUE, "Cannot record that $item is taken. It is lost if the app is killed now.")
+        }
+        taken.update { it + "$directory $item" }
+    }
+
+    private fun forgetTaken(item: String) {
+        NSFileManager.defaultManager.removeItemAtPath(takenPath(item), null)
+        taken.update { it - "$directory $item" }
+    }
+
+    // With a suffix, because an id may be a name that the file system reserves, such as "..".
+    private fun takenPath(item: String) = "$takenDirectory/${item.encodeAsPathComponent()}$TAKEN_SUFFIX"
 
     private fun add(item: String) {
         // Not the queue this head belongs to: the file was removed or replaced by something unreadable.
@@ -119,14 +171,22 @@ internal class AppendOnlyQueue(
      * Not cancellable: otherwise a caller cancelled at the wrong moment would get an exception instead
      * of the item, which is no longer in the queue by then.
      */
-    suspend fun dequeue(): String? = try {
-        withContext(NonCancellable) { locked(write = true) { take() } }
+    suspend fun dequeue(): String? = next(keepRecord = false)
+
+    /**
+     * Like [dequeue], for work that must survive the end of the process. Until [finish] or [putBack] is
+     * called for the item, a later process gets it back with [restoreTaken].
+     */
+    suspend fun take(): String? = next(keepRecord = true)
+
+    private suspend fun next(keepRecord: Boolean): String? = try {
+        withContext(NonCancellable) { locked(write = true) { removeFirst(keepRecord) } }
     } catch (e: QueueFileException) {
         Logger.e(LogTags.QUEUE, "Queue not readable, leaving it as it is", e)
         null
     }
 
-    private fun take(): String? {
+    private fun removeFirst(keepRecord: Boolean): String? {
         val head = head()
         for (index in head until file.count) {
             val item = file.read(index)
@@ -134,6 +194,7 @@ internal class AppendOnlyQueue(
                 Logger.e(LogTags.QUEUE, "Skipping damaged record $index")
                 continue
             }
+            if (keepRecord) recordTaken(item)
             writeHead(index + 1)
             if (shouldCompact(index + 1)) scheduleCompaction()
             return item
@@ -273,6 +334,11 @@ internal class AppendOnlyQueue(
     }
 
     private companion object {
+        /** What this process works on. An item in the directory but not here is from an earlier process. */
+        val taken = atomic(emptySet<String>())
+
+        const val TAKEN_SUFFIX = ".taken"
+
         /** Drop the records already taken once there are this many and they are most of the file. */
         const val MIN_COMPACTION = 100
         const val COMPACTION_RATIO = 0.8

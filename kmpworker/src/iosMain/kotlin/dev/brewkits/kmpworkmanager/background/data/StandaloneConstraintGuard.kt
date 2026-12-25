@@ -75,56 +75,46 @@ internal fun reconstructConstraintsFromMetadata(rawMeta: Map<String, String>): C
 }
 
 /**
- * Dispatch-time constraint check for standalone (non-chain) iOS tasks, re-read from persisted
- * metadata since only string flags survive a BGTask relaunch — there is no live [Constraints]
- * instance at this point. Chain steps have their own inline checks against a live [Constraints]
- * in `ChainExecutor.executeTask`; this is deliberately a separate, smaller check rather than a
- * shared abstraction with that code, since the two operate on different input shapes
- * (`Map<String, String>` here vs. `Constraints` there).
+ * Checks the constraints of a task right before it runs, because `BGTaskScheduler` knows only network
+ * and power, and only for the BGTask as a whole, not for the tasks run in it.
  */
 internal object StandaloneConstraintGuard {
 
-    /**
-     * Returns a human-readable reason the task must not run yet, or `null` if every
-     * constraint recorded in [rawMeta] is currently satisfied.
-     *
-     * @param isNotCharging Injectable for testing; defaults to the real `UIDevice` read.
-     *   **Opt-in via host app**: mirrors `ChainExecutor`'s battery guard — reads
-     *   `device.batteryMonitoringEnabled` but never toggles it (a toggle here would race the
-     *   host's own UI thread and risks breaking the host's battery widget; see
-     *   `ChainExecutor.executeTask`'s battery-guard KDoc for the full rationale). If monitoring
-     *   is disabled (the default), we cannot tell whether the device is charging — treat that
-     *   as "not violated" so we never wrongly block legitimate work.
-     * @param isLowPowerModeEnabled Injectable for testing; defaults to the real `NSProcessInfo`
-     *   read.
-     */
+    /** For a standalone task, of which only the metadata survives a relaunch. */
     fun violationReason(
         rawMeta: Map<String, String>?,
         networkStateProvider: IosNetworkStateProvider,
         isNotCharging: () -> Boolean = ::defaultIsNotCharging,
         isLowPowerModeEnabled: () -> Boolean = { NSProcessInfo.processInfo().lowPowerModeEnabled }
+    ): String? = rawMeta?.let {
+        val constraints = reconstructConstraintsFromMetadata(it)
+        violationReason(constraints, networkStateProvider, isNotCharging, isLowPowerModeEnabled)
+    }
+
+    /**
+     * Why the task must not run yet, or `null` if every constraint is met.
+     *
+     * @param isNotCharging false if the app does not monitor the battery, because then nobody knows. It is
+     *   not turned on here: that would race with the app's own use of `batteryMonitoringEnabled`.
+     */
+    fun violationReason(
+        constraints: Constraints,
+        networkStateProvider: IosNetworkStateProvider,
+        isNotCharging: () -> Boolean = ::defaultIsNotCharging,
+        isLowPowerModeEnabled: () -> Boolean = { NSProcessInfo.processInfo().lowPowerModeEnabled }
     ): String? {
-        val meta = rawMeta ?: return null
-
-        if (meta[DynamicTaskDispatcher.META_REQUIRES_UNMETERED_NETWORK] == "true" &&
-            networkStateProvider.isNetworkCellular()
-        ) {
-            return "Requires unmetered (Wi-Fi) network but cellular is active"
+        val needsBattery = SystemConstraint.REQUIRE_BATTERY_NOT_LOW in constraints.systemConstraints &&
+            SystemConstraint.ALLOW_LOW_BATTERY !in constraints.systemConstraints
+        val needsNetwork = constraints.requiresNetwork || constraints.requiresUnmeteredNetwork
+        return when {
+            needsNetwork && !networkStateProvider.isNetworkAvailable() -> "Requires network but there is none"
+            constraints.requiresUnmeteredNetwork && networkStateProvider.isNetworkCellular() ->
+                "Requires unmetered (Wi-Fi) network but cellular is active"
+            constraints.requiresCharging && isNotCharging() ->
+                "Requires charging but device is not connected to power"
+            needsBattery && isLowPowerModeEnabled() -> "Requires battery not low, but Low Power Mode is enabled"
+            else -> null
         }
-
-        if (meta["requiresCharging"] == "true" && isNotCharging()) {
-            return "Requires charging but device is not connected to power"
-        }
-
-        val allowLowBattery = meta[DynamicTaskDispatcher.META_ALLOW_LOW_BATTERY] == "true"
-        if (!allowLowBattery &&
-            meta[DynamicTaskDispatcher.META_REQUIRES_BATTERY_NOT_LOW] == "true" &&
-            isLowPowerModeEnabled()
-        ) {
-            return "Requires battery not low, but Low Power Mode is enabled"
-        }
-
-        return null
     }
 
     private fun defaultIsNotCharging(): Boolean {

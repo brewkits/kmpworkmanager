@@ -6,6 +6,7 @@
 
 package dev.brewkits.kmpworkmanager.background.data
 
+import dev.brewkits.kmpworkmanager.background.data.storage.ChainWake
 import dev.brewkits.kmpworkmanager.background.domain.BackgroundTaskScheduler
 import dev.brewkits.kmpworkmanager.background.domain.ExistingPolicy
 import dev.brewkits.kmpworkmanager.background.domain.TaskTrigger
@@ -19,9 +20,13 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import platform.BackgroundTasks.BGProcessingTaskRequest
 import platform.BackgroundTasks.BGTask
 import platform.BackgroundTasks.BGTaskScheduler
@@ -96,6 +101,7 @@ import platform.Foundation.*
  * @see ChainExecutor
  */
 @kotlin.native.ObjCName("IosBackgroundTaskHandler")
+@Suppress("TooManyFunctions") // One entry point per kind of BGTask, and what they share.
 object IosBackgroundTaskHandler {
 
     /**
@@ -454,21 +460,14 @@ object IosBackgroundTaskHandler {
     ) {
         Logger.i(LogTags.SCHEDULER, "handleMasterDispatcherTask: processing dynamic tasks")
 
-        task.expirationHandler = {
-            Logger.w(LogTags.SCHEDULER, "Master dispatcher task expired - sync shutdown")
-            dispatcher.requestShutdownSync()
-        }
-
-        scope.launch {
-            try {
-                dispatcher.resetShutdownState()
-                val count = dispatcher.executePendingTasks(scheduler)
-                Logger.i(LogTags.SCHEDULER, "Master dispatcher done - $count task(s) processed")
-                task.setTaskCompletedWithSuccess(true)
-            } catch (e: Exception) {
-                Logger.e(LogTags.SCHEDULER, "Master dispatcher failed", e)
-                task.setTaskCompletedWithSuccess(false)
-            }
+        runBatch(
+            onExpiration = { task.expirationHandler = it },
+            complete = { task.setTaskCompletedWithSuccess(it) },
+            reset = dispatcher::resetShutdownState,
+            stop = dispatcher::requestShutdownSync
+        ) {
+            val count = dispatcher.executePendingTasks(scheduler)
+            Logger.i(LogTags.SCHEDULER, "Master dispatcher done - $count task(s) processed")
         }
     }
 
@@ -491,27 +490,68 @@ object IosBackgroundTaskHandler {
     ) {
         Logger.i(LogTags.CHAIN, "handleChainExecutorTask: batch execution starting")
 
-        // expirationHandler must complete instantly — use sync shutdown (no coroutine).
-        task.expirationHandler = {
-            Logger.w(LogTags.CHAIN, "Chain executor task expired — sync shutdown")
-            chainExecutor.requestShutdownSync()
-        }
-
-        scope.launch {
-            try {
-                chainExecutor.resetShutdownState()
-                val count = chainExecutor.executeChainsInBatch(
-                    maxChains = 3,
-                    totalTimeoutMs = chainExecutor.chainTimeout
-                )
-                Logger.i(LogTags.CHAIN, "Batch execution done — $count chain(s) processed")
-                task.setTaskCompletedWithSuccess(true)
-            } catch (e: Exception) {
-                Logger.e(LogTags.CHAIN, "Chain executor task failed", e)
-                task.setTaskCompletedWithSuccess(false)
-            }
+        runBatch(
+            onExpiration = { task.expirationHandler = it },
+            complete = { task.setTaskCompletedWithSuccess(it) },
+            reset = chainExecutor::resetShutdownState,
+            stop = chainExecutor::requestShutdownSync,
+            // Not left to the callback of the executor, which an app may have created without one.
+            requestNext = { rescheduleChainExecutorIfNeeded(chainExecutor) }
+        ) {
+            val count = chainExecutor.executeChainsInBatch(maxChains = 3, totalTimeoutMs = chainExecutor.chainTimeout)
+            Logger.i(LogTags.CHAIN, "Batch execution done — $count chain(s) processed")
         }
     }
+
+    /**
+     * Runs a batch for a BGTask, which has to be completed exactly once, whatever happens. The task itself
+     * cannot be created in a test, so this takes its parts.
+     */
+    @Suppress("TooGenericExceptionCaught") // The app must not crash in the background, and iOS wants an answer.
+    internal fun runBatch(
+        onExpiration: (handler: () -> Unit) -> Unit,
+        complete: (success: Boolean) -> Unit,
+        reset: () -> Unit,
+        stop: () -> Unit,
+        requestNext: suspend () -> Unit = {},
+        run: suspend () -> Unit
+    ) {
+        val isCompleted = kotlin.concurrent.AtomicInt(0)
+        fun completeOnce(success: Boolean) {
+            if (isCompleted.compareAndSet(0, 1)) complete(success)
+        }
+        // Before the handler is set: afterwards it could undo an expiration that came right away.
+        reset()
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val success = try {
+                run()
+                true
+            } catch (e: Exception) {
+                Logger.e(LogTags.SCHEDULER, "Batch ended early", e)
+                false
+            }
+            // Before the task is completed, after which iOS may suspend the app at any moment.
+            try {
+                withContext(NonCancellable) { requestNext() }
+            } catch (e: Exception) {
+                Logger.e(LogTags.SCHEDULER, "Cannot request the next BGTask", e)
+            }
+            completeOnce(success)
+        }
+        onExpiration {
+            Logger.w(LogTags.SCHEDULER, "BGTask expired, stopping the batch")
+            stop()
+            // The batch completes the task once it has saved its progress. A worker that does not stop when
+            // it is cancelled must not keep it from doing so, because iOS then kills the app.
+            scope.launch {
+                withTimeoutOrNull(EXPIRATION_GRACE_MS) { job.join() }
+                completeOnce(false)
+            }
+        }
+        job.start()
+    }
+
+    private const val EXPIRATION_GRACE_MS = 3_000L
 
     // ──────────────────────────────────────────────────────────────────────────
     // Internal helpers (internal for testability from iosTest source set)
@@ -609,32 +649,31 @@ object IosBackgroundTaskHandler {
     }
 
     private suspend fun rescheduleChainExecutorIfNeeded(chainExecutor: ChainExecutor) {
-        val remaining = chainExecutor.getChainQueueSize()
-        if (remaining <= 0) {
+        val wake = chainExecutor.fileStorage.getNextChainWake()
+        if (wake == null) {
             Logger.i(LogTags.CHAIN, "Chain queue empty — no reschedule needed")
-            return
+        } else {
+            submitChainExecutorRequest(wake)
         }
+    }
 
-        Logger.i(LogTags.CHAIN, "$remaining chain(s) remaining — rescheduling chain executor task")
-
+    /** Asks iOS to start the chain executor. A request that is still pending is replaced. */
+    internal fun submitChainExecutorRequest(wake: ChainWake) {
         // In test environment (no app bundle), BGTaskScheduler is unavailable — skip submission.
         if (platform.Foundation.NSBundle.mainBundle.bundleIdentifier == null) {
             Logger.d(LogTags.CHAIN, "Test mode: skipping BGTaskScheduler submission")
             return
         }
-
         memScoped {
             val errorPtr = alloc<ObjCObjectVar<NSError?>>()
             val request = BGProcessingTaskRequest("kmp_chain_executor_task")
-            request.earliestBeginDate = NSDate()
-            request.requiresNetworkConnectivity = true
-            val ok = BGTaskScheduler.sharedScheduler.submitTaskRequest(request, errorPtr.ptr)
-            if (!ok) {
-                val err = errorPtr.value
-                Logger.e(
-                    LogTags.CHAIN,
-                    "Failed to reschedule chain executor: ${err?.localizedDescription}"
-                )
+            request.earliestBeginDate = NSDate().dateByAddingTimeInterval(maxOf(1.0, wake.delayMs / 1000.0))
+            request.requiresNetworkConnectivity = wake.requiresNetwork
+            request.requiresExternalPower = wake.requiresCharging
+            if (BGTaskScheduler.sharedScheduler.submitTaskRequest(request, errorPtr.ptr)) {
+                Logger.i(LogTags.CHAIN, "Chain executor requested: $wake")
+            } else {
+                Logger.e(LogTags.CHAIN, "Failed to request chain executor: ${errorPtr.value?.localizedDescription}")
             }
         }
     }
