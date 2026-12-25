@@ -26,9 +26,9 @@
 ```kotlin
 // build.gradle.kts
 commonMain.dependencies {
-    implementation("dev.brewkits:kmpworkmanager:3.5.0")          // core engine (no Ktor)
+    implementation("dev.brewkits:kmpworkmanager:3.5.2")          // core engine (no Ktor)
     // Optional — only if you use the built-in HTTP workers (Http*/ParallelHttp*).
-    implementation("dev.brewkits:kmpworkmanager-http:3.5.0")     // Ktor 3 HTTP workers
+    implementation("dev.brewkits:kmpworkmanager-http:3.5.2")     // Ktor 3 HTTP workers
 }
 ```
 
@@ -406,7 +406,7 @@ BGTaskScheduler by depending on `kmpworker-testing` and using `FakeBackgroundTas
 
 ```kotlin
 commonTest.dependencies {
-    implementation("dev.brewkits:kmpworker-testing:3.5.0")
+    implementation("dev.brewkits:kmpworker-testing:3.5.2")
 }
 ```
 

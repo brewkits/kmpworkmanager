@@ -5,6 +5,57 @@ All notable changes to KMP WorkManager will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.2] - 2026-12-25
+
+### Added
+
+- HMAC signing and token refresh on every HTTP worker ([`f0007cf`](https://github.com/brewkits/kmpworkmanager/commit/f0007cf7eb425dd2059cf072c550cf2a04f23616))
+- TLS pinning for background URLSession transfers ([`e06255e`](https://github.com/brewkits/kmpworkmanager/commit/e06255ec9f2de96b12453e167ddcc44dd40d4324))
+- Keep background transfer state in the App Group container ([`0672cfb`](https://github.com/brewkits/kmpworkmanager/commit/0672cfbbdc0cc19b61cf96830184de900255f28d))
+- TaskQoSProfile, and maxRetries = Int.MAX_VALUE now means no limit ([`11671ca`](https://github.com/brewkits/kmpworkmanager/commit/11671ca37581d7477a1dad44f941f1b11bfc22c3))
+- IosSharedTaskReader; deprecate the IosFileStorage constructor ([`24cd6d8`](https://github.com/brewkits/kmpworkmanager/commit/24cd6d8bbde96f5876db82764471019c68285fc6))
+
+### Documentation
+
+- Add the v3.5.0 migration guide (#106) ([`fa39b7b`](https://github.com/brewkits/kmpworkmanager/commit/fa39b7b8eaaa58f0453e090f7720abdd1671c507))
+- Modernize hero header, flat-square CI/CodeQL badges, quick-nav & BrewKits footer ([`48e3a74`](https://github.com/brewkits/kmpworkmanager/commit/48e3a7424bab17e3424c083d83c6f4942e595da3))
+- Add CITATION.cff with author ORCID iD ([`27afe81`](https://github.com/brewkits/kmpworkmanager/commit/27afe81252d124f1b0ea584eea9dfac060a3e98c))
+- Threat model, runbook and 3.5.1 release notes ([`b6de9c5`](https://github.com/brewkits/kmpworkmanager/commit/b6de9c519b847763451b1e82edec64881c2181bf))
+- Guides match the code, the iOS setup in the README is complete ([`09c039a`](https://github.com/brewkits/kmpworkmanager/commit/09c039ad91500c0ff607b195a6685e54f30dd07f))
+- README and release notes match what 3.5.2 ships ([`5d730c1`](https://github.com/brewkits/kmpworkmanager/commit/5d730c160e149085b4250a28aaff9a0c01b2fba6))
+- No page points at 3.5.1 as a published version ([`f4d8118`](https://github.com/brewkits/kmpworkmanager/commit/f4d811897209bb552654244921271cb89e0720ee))
+- Every page names 3.5.2 as the version that brings the 3.5.1 work ([`ef6ddff`](https://github.com/brewkits/kmpworkmanager/commit/ef6ddff19fd51d1c08743d4ee3b63b69bc2a1f91))
+
+### Fixed
+
+- TLS pins for RSA-2048 and RSA-3072 keys never matched ([`7b58b48`](https://github.com/brewkits/kmpworkmanager/commit/7b58b4824dadd83b320500c98ff3ed807aa644ac))
+- Stop waking immediately for a constraint that is still unmet ([`128c974`](https://github.com/brewkits/kmpworkmanager/commit/128c97470fa3c0f345ce6e0d512b4d6ef37f6fc7))
+- Clean-up no longer deletes data of work that is still waiting ([`033b903`](https://github.com/brewkits/kmpworkmanager/commit/033b9034299f02fba8f299f529583212816c252a))
+- Keep all task metadata if the queue cannot be read in full ([`bb06689`](https://github.com/brewkits/kmpworkmanager/commit/bb06689612ef7ac3ba43d1e31e3094f008cb1982))
+- Broken zip archives on iOS, and background transfers that ignored the HTTP status ([`14d01df`](https://github.com/brewkits/kmpworkmanager/commit/14d01df8b3ca5d1792a39600d4c0cde4e8a58a5f))
+- The chain queue no longer loses chains ([`88f9421`](https://github.com/brewkits/kmpworkmanager/commit/88f9421d184312a2c0f63fad451ce116215cd142))
+- Chains survive an app kill, a timeout and an interruption ([`a752947`](https://github.com/brewkits/kmpworkmanager/commit/a7529476bbf0ffea668fa6a2fbc1d3ce86c7c29b))
+- Tasks run when due, survive an interruption, and stay cancelled ([`1b21db0`](https://github.com/brewkits/kmpworkmanager/commit/1b21db0dec0becd05e03bee3acc9dfc7e0e22ec4))
+- Exact alarms survive a reboot, retries are counted right, large input is kept ([`b26f040`](https://github.com/brewkits/kmpworkmanager/commit/b26f040261dfc616b6104357dfa1500344250d54))
+- Downloads resume safely, stop at the size limit, and keep secrets on redirects ([`5823ecf`](https://github.com/brewkits/kmpworkmanager/commit/5823ecfd0977f578b107ab27f066d2609081e192))
+- Damaged event files lose one event, not all, and telemetry sees every task ([`61625df`](https://github.com/brewkits/kmpworkmanager/commit/61625df8fc279e69c3bb37f532e4c00e6d631c50))
+- Generated factories keep all workers in incremental builds ([`6690d4a`](https://github.com/brewkits/kmpworkmanager/commit/6690d4acfb30e955efb3ed7cb373ddf81389d8c7))
+- Tasks that wait for an idle device can be scheduled ([`51c9d08`](https://github.com/brewkits/kmpworkmanager/commit/51c9d0861b29b5aa87bdc85e8206672a0f8834ab))
+- ALLOW_LOW_BATTERY wins over REQUIRE_BATTERY_NOT_LOW, as on iOS ([`1627204`](https://github.com/brewkits/kmpworkmanager/commit/1627204eea5af75e362a7a996f970406d10e1144))
+- The app starts with the iOS 27 SDK and shows refused tasks ([`af59311`](https://github.com/brewkits/kmpworkmanager/commit/af59311df6a07e67bac940fa5aa270e68ea1aaea))
+- Exact alarms are set again after a force stop ([`9217cdb`](https://github.com/brewkits/kmpworkmanager/commit/9217cdb6c078e60208095a44f99cdf1aa659ce38))
+- HttpWorkerRegistry creates the parallel download and upload workers ([`dd979b3`](https://github.com/brewkits/kmpworkmanager/commit/dd979b3a4a5aca6bc2d08eb69d17c39eb7982bd3))
+- Parallel transfers, background download and expedited cards work ([`8bc3cf8`](https://github.com/brewkits/kmpworkmanager/commit/8bc3cf8b5542c5c1ed393bfe366e067a3359ace7))
+- WorkManager 2.10.5, apps need compileSdk 35 or later ([`d56014b`](https://github.com/brewkits/kmpworkmanager/commit/d56014b49ec94655f3c8a23206c4a9e8ac211382))
+
+### Tests
+
+- Files are written atomically in test mode too ([`7024e85`](https://github.com/brewkits/kmpworkmanager/commit/7024e8545092f92ae39dfc8715a5780f68f11341))
+
+### merge
+
+- 3.5.1 and 3.5.2 fixes (#109-#129) ([`498c57c`](https://github.com/brewkits/kmpworkmanager/commit/498c57cba8c6257e2ea5b79c9fbc4dd99fab2ed1))
+
 ## [3.5.0] - 2026-09-10
 
 ### Added
