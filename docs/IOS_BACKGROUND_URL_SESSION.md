@@ -79,11 +79,16 @@ scheduler.beginWith(
 ).enqueue(id = "raw-${photo.id}")
 ```
 
-Your worker factory has to create the worker. `HttpWorkerRegistry` and `BuiltinWorkerRegistry` do not,
-because it exists on iOS only:
+Your `IosWorkerFactory` has to create the worker. `HttpWorkerRegistry` and `BuiltinWorkerRegistry` do
+not, because it exists on iOS only. It is a `Worker`, so wrap it in an `IosWorker`, as the demo's
+`WorkerAdapter` does:
 
 ```kotlin
-"IosBackgroundDownloadWorker" -> IosBackgroundDownloadWorker()
+"IosBackgroundDownloadWorker" -> object : IosWorker {
+    private val worker = IosBackgroundDownloadWorker()
+    override suspend fun doWork(input: String?, env: WorkerEnvironment) = worker.doWork(input, env)
+    override fun close() = worker.close()
+}
 ```
 
 `sessionIdentifier` should be a stable reverse-DNS string. Reusing the same identifier

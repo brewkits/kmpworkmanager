@@ -189,7 +189,7 @@ url = "http://api.com/login" // ⚠️ Unencrypted
 ./gradlew dependencyCheckAnalyze
 
 # Keep KMP WorkManager updated
-implementation("dev.brewkits:kmpworkmanager:3.5.1") // ✅ Latest
+implementation("dev.brewkits:kmpworkmanager:3.5.2") // ✅ Latest
 ```
 
 **DON'T:**

@@ -159,7 +159,7 @@ For apps that target Android 15, all `dataSync` services of an app together may 
 for `mediaProcessing`, counted separately. The time starts anew when the user brings the app to the foreground.
 
 - When the time is up, WorkManager stops the service and the task: your worker is cancelled, and the task is tried again
-  later. That does not count for `maxRetries`. Up to 3.5.1, which came with WorkManager 2.9, **the app crashed**.
+  later. That does not count for `maxRetries`. Up to 3.5.0, which came with WorkManager 2.9, **the app crashed**.
 - Until then, a heavy task cannot start its service when the app is in the background. Such an attempt does count, so a
   low `maxRetries` may be used up before the time starts anew.
 

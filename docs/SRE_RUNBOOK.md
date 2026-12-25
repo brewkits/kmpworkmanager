@@ -113,7 +113,7 @@ since the cause may be temporary, up to `maxRetries`. Without `maxRetries` that 
 | Log | Cause |
 |---|---|
 | Android `Worker not found`, iOS `Could not create worker` | The factory does not know the name: the class was renamed or obfuscated. Set `@Worker(name = …)`, and `aliases` for old names |
-| Android `Overflow input file missing` | Up to 3.5.1, large input was kept in `cacheDir`, which the system may clear when storage is low, and up to 3.5.0 the library deleted it after 24 hours. Since 3.5.2 it is in `noBackupFilesDir`, so this points to work that was scheduled earlier |
+| Android `Overflow input file missing` | Up to 3.5.0, large input was kept in `cacheDir`, which the system may clear when storage is low, and the library deleted it after 24 hours. Since 3.5.2 it is in `noBackupFilesDir`, so this points to work that was scheduled earlier |
 | iOS `this transfer was started with TLS pinning` | Pins were not configured before `handleBackgroundEvents` |
 | iOS `exhausted retry budget`, Android `retry cap reached` | It failed as often as allowed. iOS allows 5 runs unless `maxRetries` says otherwise |
 
