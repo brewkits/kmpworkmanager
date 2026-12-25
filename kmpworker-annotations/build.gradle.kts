@@ -75,7 +75,7 @@ afterEvaluate {
             withType<MavenPublication> {
                 pom {
                     name.set("KMP WorkManager Annotations")
-                    description.set("Annotations for KMP WorkManager code generation.")
+                    description.set("Multiplatform @Worker annotations for KMP WorkManager KSP factory code generation.")
                     url.set("https://github.com/brewkits/kmpworkmanager")
                     licenses {
                         license {
@@ -86,8 +86,8 @@ afterEvaluate {
                     developers {
                         developer {
                             id.set("brewkits")
-                            name.set("Brewkits Team")
-                            email.set("vietnguyentuan@gmail.com")
+                            name.set("BrewKits")
+                            email.set("datacenter111@gmail.com")
                         }
                     }
                     scm {

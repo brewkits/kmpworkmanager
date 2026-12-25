@@ -50,7 +50,7 @@ publishing {
             
             pom {
                 name.set("KMP WorkManager KSP")
-                description.set("KSP processor for KMP WorkManager to auto-generate worker factories.")
+                description.set("KSP code generator for KMP WorkManager that auto-generates Android and iOS WorkerFactory registrations.")
                 url.set("https://github.com/brewkits/kmpworkmanager")
                 licenses {
                     license {
@@ -61,8 +61,8 @@ publishing {
                 developers {
                     developer {
                         id.set("brewkits")
-                        name.set("Brewkits Team")
-                        email.set("vietnguyentuan@gmail.com")
+                        name.set("BrewKits")
+                        email.set("datacenter111@gmail.com")
                     }
                 }
                 scm {

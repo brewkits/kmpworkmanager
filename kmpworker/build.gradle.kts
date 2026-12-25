@@ -170,7 +170,7 @@ afterEvaluate {
 
             pom {
                 name.set("KMP WorkManager")
-                description.set("Kotlin Multiplatform library for background task scheduling on Android and iOS.")
+                description.set("Background task scheduler for Kotlin Multiplatform over Android WorkManager and iOS BGTaskScheduler — one-off, periodic, exact, and crash-resilient task chains with zero Ktor dependency.")
                 url.set("https://github.com/brewkits/kmpworkmanager")
                 licenses {
                     license {
@@ -181,8 +181,8 @@ afterEvaluate {
                 developers {
                     developer {
                         id.set("brewkits")
-                        name.set("Brewkits Team")
-                        email.set("vietnguyentuan@gmail.com")
+                        name.set("BrewKits")
+                        email.set("datacenter111@gmail.com")
                     }
                 }
                 scm {

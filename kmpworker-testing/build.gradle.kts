@@ -88,7 +88,7 @@ afterEvaluate {
             withType<MavenPublication> {
                 pom {
                     name.set("KMP WorkManager Testing")
-                    description.set("Test doubles for KMP WorkManager — FakeBackgroundTaskScheduler and friends.")
+                    description.set("Official test doubles and FakeBackgroundTaskScheduler for unit testing KMP WorkManager workflows.")
                     url.set("https://github.com/brewkits/kmpworkmanager")
                     licenses {
                         license {
@@ -99,8 +99,8 @@ afterEvaluate {
                     developers {
                         developer {
                             id.set("brewkits")
-                            name.set("Brewkits Team")
-                            email.set("vietnguyentuan@gmail.com")
+                            name.set("BrewKits")
+                            email.set("datacenter111@gmail.com")
                         }
                     }
                     scm {

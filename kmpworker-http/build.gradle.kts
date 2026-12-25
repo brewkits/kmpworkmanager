@@ -178,7 +178,7 @@ afterEvaluate {
 
             pom {
                 name.set("KMP WorkManager — HTTP Workers")
-                description.set("Ktor-based built-in HTTP workers for KMP WorkManager (download, upload, request, sync, parallel).")
+                description.set("Optional Ktor 3 HTTP background workers for KMP WorkManager (download, upload, request, sync, and parallel execution on Android & iOS).")
                 url.set("https://github.com/brewkits/kmpworkmanager")
                 licenses {
                     license {
@@ -189,8 +189,8 @@ afterEvaluate {
                 developers {
                     developer {
                         id.set("brewkits")
-                        name.set("Brewkits Team")
-                        email.set("vietnguyentuan@gmail.com")
+                        name.set("BrewKits")
+                        email.set("datacenter111@gmail.com")
                     }
                 }
                 scm {
