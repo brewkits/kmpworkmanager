@@ -87,7 +87,7 @@ jobs:
         run: |
           sed -i '' "s/^VERSION_NAME=.*/VERSION_NAME=${{ steps.version.outputs.new }}/" gradle.properties
           sed -i '' -E \
-            "s#(implementation\(\"dev\.brewkits:kmpworkmanager(-http|-testing)?:)[0-9]+\.[0-9]+\.[0-9]+#\1${{ steps.version.outputs.new }}#g" \
+            "s#(implementation\(\"dev\.brewkits:(kmpworkmanager(-http)?|kmpworker-testing):)[0-9]+\.[0-9]+\.[0-9]+#\1${{ steps.version.outputs.new }}#g" \
             README.md
           echo "gradle.properties now contains:"
           grep VERSION_NAME gradle.properties
