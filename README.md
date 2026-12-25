@@ -1,15 +1,21 @@
 <div align="center">
 
-<img src="assets/logo.svg" height="160" alt="KMP WorkManager" />
+<img src="assets/logo.svg" height="120" alt="KMP WorkManager" />
 
 # KMP WorkManager
 
-[![Maven Central](https://img.shields.io/maven-central/v/dev.brewkits/kmpworkmanager?color=7C3AED&label=Maven%20Central)](https://central.sonatype.com/artifact/dev.brewkits/kmpworkmanager)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.1.21-7C3AED?logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![CI](https://github.com/brewkits/kmpworkmanager/actions/workflows/build.yml/badge.svg)](https://github.com/brewkits/kmpworkmanager/actions/workflows/build.yml)
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
-
 **Background task scheduling for Kotlin Multiplatform — including the parts iOS makes hard.**
+
+*Unified Android `WorkManager` & iOS `BGTaskScheduler` · Step-persisted task chains · Zero-Ktor core · Optional Ktor 3 HTTP workers*
+
+[![Maven Central](https://img.shields.io/maven-central/v/dev.brewkits/kmpworkmanager?style=flat-square&color=4F46E5&label=Maven%20Central)](https://central.sonatype.com/artifact/dev.brewkits/kmpworkmanager)
+[![CI](https://img.shields.io/github/actions/workflow/status/brewkits/kmpworkmanager/build.yml?branch=main&style=flat-square&label=CI)](https://github.com/brewkits/kmpworkmanager/actions/workflows/build.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/brewkits/kmpworkmanager/codeql.yml?branch=main&style=flat-square&label=CodeQL)](https://github.com/brewkits/kmpworkmanager/security/code-scanning)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.1%2B-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Platforms](https://img.shields.io/badge/Platforms-Android%20%7C%20iOS-1F2937?style=flat-square)](https://kotlinlang.org/docs/multiplatform.html)
+[![License](https://img.shields.io/badge/License-Apache%202.0-2563EB?style=flat-square)](LICENSE)
+
+[Installation](#installation) &nbsp;·&nbsp; [Quick Start](#quick-start) &nbsp;·&nbsp; [Why KMP WorkManager?](#why-kmp-workmanager) &nbsp;·&nbsp; [Built-in Workers](#built-in-workers) &nbsp;·&nbsp; [Security](#security) &nbsp;·&nbsp; [Testing](#testing) &nbsp;·&nbsp; [Documentation](#documentation)
 
 </div>
 
@@ -486,6 +492,6 @@ Apache 2.0. See [LICENSE](LICENSE).
 
 <div align="center">
 
-[GitHub](https://github.com/brewkits/kmpworkmanager) · [Maven Central](https://central.sonatype.com/artifact/dev.brewkits/kmpworkmanager) · [Issues](https://github.com/brewkits/kmpworkmanager/issues)
+**[BrewKits](https://brewkits.dev)** &nbsp;·&nbsp; [Library Page](https://brewkits.dev/libraries/kmpworkmanager) &nbsp;·&nbsp; [Maven Central](https://central.sonatype.com/artifact/dev.brewkits/kmpworkmanager) &nbsp;·&nbsp; [Changelog](CHANGELOG.md) &nbsp;·&nbsp; [Issues](https://github.com/brewkits/kmpworkmanager/issues)
 
 </div>
