@@ -79,6 +79,13 @@ scheduler.beginWith(
 ).enqueue(id = "raw-${photo.id}")
 ```
 
+Your worker factory has to create the worker. `HttpWorkerRegistry` and `BuiltinWorkerRegistry` do not,
+because it exists on iOS only:
+
+```kotlin
+"IosBackgroundDownloadWorker" -> IosBackgroundDownloadWorker()
+```
+
 `sessionIdentifier` should be a stable reverse-DNS string. Reusing the same identifier
 across app launches lets iOS reconnect to the existing session and deliver any pending
 events that fired while the app was dead.

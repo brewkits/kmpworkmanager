@@ -272,7 +272,7 @@ and no recovery mechanism for incomplete work. Getting it wrong means your tasks
 | Scheduling | Deterministic via WorkManager | Opportunistic — OS decides when |
 | Exact timing | ✅ AlarmManager | ⚠️ Best-effort |
 | Chain recovery | ✅ WorkContinuation | ✅ Step-level persistence |
-| Time budget enforcement | — | ✅ Adaptive (reserves 15–30% safety margin) |
+| Time budget enforcement | — | ✅ Adaptive (reserves 15–30% safety margin, up to 50% in Low Power Mode) |
 | Queue integrity | ✅ | ✅ CRC32-verified binary format |
 | Thread-safe expiry | ✅ | ✅ AtomicInt shutdown flag |
 
@@ -292,7 +292,9 @@ and no recovery mechanism for incomplete work. Getting it wrong means your tasks
 
 ## What's new
 
-- **3.5.1 and 3.5.2:** many fixes for tasks and chains that were lost, ran twice, or did not run.
+- **3.5.2** (includes 3.5.1, which was not published on its own): many fixes for tasks and chains that were lost, ran
+  twice, or did not run; request signing and token refresh on every HTTP worker; TLS pinning for background
+  transfers on iOS. Android apps need `compileSdk` 35 or later.
 - **3.5.0:** `kmpworker-testing` with a fake scheduler for your unit tests.
 - **3.4.0:** tags and group cancellation, `deadlineMs`, data between the steps of a chain, `ExistingPolicy.UPDATE`,
   `observeTaskState` and `queryTasks`, bandwidth limits, background uploads on iOS.
@@ -316,14 +318,14 @@ See the [changelog](CHANGELOG.md) for the full history, and the per-version upgr
 | `HttpDownloadWorker` | Stable (v2.5+) | Resumable download via HTTP `Range`. `<savePath>.partial` survives process kill; a process kill resumes from last byte. Supports SHA-256/SHA-1/SHA-512/MD5 checksum verification and `DuplicatePolicy` (overwrite / skip / rename). |
 | `ParallelHttpDownloadWorker` | Stable | Splits a single file into N (1..16, default 4) HTTP `Range` chunks downloaded concurrently with per-chunk `.partN` resume. Automatic sequential fallback when the server does not advertise `Accept-Ranges: bytes`. Same checksum verification surface as `HttpDownloadWorker`. |
 | `HttpUploadWorker` | ⚠️ Experimental | Streaming multipart upload. No resumable / chunked upload yet (see `ParallelHttpUploadWorker` for multi-file uploads). |
-| `ParallelHttpUploadWorker` | Stable | One POST per file with per-host `maxConcurrent` limit (1..16, default 3) and per-file retry on 5xx / network errors (`maxRetries` 0..5). Per-file outcomes exposed via `WorkerResult.Success.data.fileResults`. |
+| `ParallelHttpUploadWorker` | Stable | One POST per file with per-host `maxConcurrent` limit (1..16, default 3) and per-file retry on 5xx, 408, 425, 429 / network errors (`maxRetries` 0..5). Per-file outcomes exposed via `WorkerResult.Success.data.fileResults`. |
 | `IosBackgroundDownloadWorker` | iOS-only, experimental (v2.5+) | Hands the download to `URLSessionConfiguration.background` so the transfer survives the system terminating the app. Host AppDelegate must wire `application(_:handleEventsForBackgroundURLSession:completionHandler:)` — see [docs/IOS_BACKGROUND_URL_SESSION.md](docs/IOS_BACKGROUND_URL_SESSION.md). |
 | `IosBackgroundUploadWorker` | iOS-only, experimental (v3.4+) | Upload counterpart to `IosBackgroundDownloadWorker` — same background-daemon lifecycle and AppDelegate hook. Source must be a file on disk (`uploadTaskWithRequest(_:fromFile:)`; background sessions don't support in-memory bodies). |
 | `HttpSyncWorker` | Stable | Fetch-and-persist data sync. |
 | `FileCompressionWorker` | ✅ Stable | Produces a real PKZIP archive (DEFLATE) on both Android and iOS. Android uses `java.util.zip`; iOS uses native `platform.zlib` (system library, no external deps). Supports low/medium/high compression levels, exclude patterns, and optional delete-original. The `allowIosUncompressedFallback` flag is **deprecated** (ignored) since v3.2.0 — iOS now always produces a valid ZIP. |
 
 All `Http…` workers take an optional `HmacSigningConfig` (HMAC-SHA256 request signing, GitHub-webhook-style
-prefix) and `TokenRefreshConfig` (refresh and retry once on `401`). Before v3.5.1 only `HttpRequestWorker`
+prefix) and `TokenRefreshConfig` (refresh and retry once on `401`). Before 3.5.2 only `HttpRequestWorker`
 did. File uploads cannot sign the body.
 
 > **Camera / media-app advisory.** For burst upload (50 photos at once), use
@@ -454,7 +456,7 @@ assertTrue(fakeScheduler.cancelledIds.isEmpty())
 |---|---|
 | Kotlin | 2.1.0+ |
 | Android | 8.0+ (API 26), `compileSdk` 35+ |
-| iOS | 13.0+ |
+| iOS | 15.0+ |
 | Gradle | 8.0+ |
 
 ---
