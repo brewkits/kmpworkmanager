@@ -7,7 +7,7 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
 
 ---
 
-## v3.5.2 — reliability — 🚧 in review
+## v3.5.2 — reliability — ✅ on main, release pending
 
 A review of the whole library, and fixes for what it found. The
 [release notes](./release-notes/v3.5.2-RELEASE-NOTES.md) have the list. Left open on purpose:
@@ -21,7 +21,7 @@ A review of the whole library, and fixes for what it found. The
 
 ---
 
-## v3.5.1 — remaining open items — 🚧 in review, ships as part of 3.5.2
+## v3.5.1 — remaining open items — ✅ on main, not published on its own: ships in 3.5.2
 
 - ✅ **iOS TLS pinning for RSA keys** — 3.5.0 prepended a wrong SubjectPublicKeyInfo header for
   RSA-2048 and had none for RSA-3072, so a correctly pinned host using either key refused every
@@ -56,7 +56,7 @@ A review of the whole library, and fixes for what it found. The
   stage 5 and needs a major version. See the v2.6-deferred entry below.
 - ✅ **Opt-in TLS certificate pinning** — `HttpClientProvider.configurePinning()`, Android and
   iOS, for the workers in `kmpworkmanager-http`. Background `URLSession` transfers followed in
-  3.5.1.
+  3.5.2.
 - ✅ **Exact alarms appear in execution history** (Android) and **`kmpworker-testing`** is
   published as its own artifact.
 
@@ -295,7 +295,7 @@ the task after 5 wakes), but it does burn BGTask quota while it lasts.
   all-or-nothing across the whole shared Master Dispatcher request, so a charging-required task
   sharing a queue with a non-charging one still relies on the opt-in-gated app-level check and
   still churns while unmet.
-- ✅ **Everything else mitigated in 3.5.1** — BGTaskScheduler has no Wi-Fi-only flag at any
+- ✅ **Everything else mitigated in 3.5.2** — BGTaskScheduler has no Wi-Fi-only flag at any
   granularity, so periodic wakes are the only option for `requiresUnmeteredNetwork` and for
   mixed charging queues. The dispatcher now asks to be woken 15 minutes after a constraint
   deferral instead of immediately (sooner when a deadline is near). The wait does not gate
@@ -321,7 +321,7 @@ has to come from somewhere else.
   a still-401 retry, a failed refresh call, or a refresh response missing the configured
   `tokenResponsePath` all pass through as the final result rather than looping. HMAC signing is
   a pure function (no Ktor dependency), applied last so it covers the final outgoing request
-  after every other header/body mutation. Extended to the other HTTP workers in 3.5.1.
+  after every other header/body mutation. Extended to the other HTTP workers in 3.5.2.
   Covered by `HttpRequestSigningAndTokenRefreshTest`,
   `HmacRequestSigningTest`, `TokenRefreshTest`.
 - ✅ **Android FGS-type diagnosability** ([#82](https://github.com/brewkits/kmpworkmanager/issues/82)) —
@@ -499,11 +499,11 @@ source; all are fixed in v2.5.0 before publish:
 ### Tracked but deferred to 2.6 (v2.5 stretch ↛ not shipped)
 
 - 🚧 `IosFileStorage` SRP split — stages 0–4 ✅ shipped in 3.5.0; the constructor is deprecated
-  since 3.5.1. **Left for 4.0**: take it out of the public API. It is a constructor parameter of
+  since 3.5.2. **Left for 4.0**: take it out of the public API. It is a constructor parameter of
   the public `ChainExecutor`, `NativeTaskScheduler` and `DynamicTaskDispatcher`, so moving those
   onto the stores is breaking too. See `docs/internal/IOS_FILE_STORAGE_SPLIT.md`.
 - ✅ `IosBackgroundUploadWorker` and `sharedContainerIdentifier` — shipped in 3.4.0.
-- ✅ TLS pinning for background `URLSession` transfers — shipped in 3.5.1. Other challenge types
+- ✅ TLS pinning for background `URLSession` transfers — shipped in 3.5.2. Other challenge types
   keep the system's default handling.
 
 ---
@@ -591,12 +591,12 @@ v2.6 polishes the rough edges that surface during on-call.
   [#82](https://github.com/brewkits/kmpworkmanager/issues/82)
   (`KmpHeavyWorker.readManifestForegroundServiceType()`), as diagnostics only.
 
-### 2. Threat model + SRE runbook — ✅ shipped in 3.5.1
+### 2. Threat model + SRE runbook — ✅ shipped in 3.5.2
 - ✅ [`docs/THREAT_MODEL.md`](./THREAT_MODEL.md) — STRIDE tables for the scheduler, persistence and
   HTTP workers. Each row names the test behind it, or says there is none.
 - ✅ [`docs/SRE_RUNBOOK.md`](./SRE_RUNBOOK.md) — "my task is not running", built on the messages
   the library really logs.
-- ✅ Found while writing them, fixed in 3.5.1: clean-up deleted data of work still waiting (iOS task
+- ✅ Found while writing them, fixed in 3.5.2: clean-up deleted data of work still waiting (iOS task
   metadata after 7 days, Android overflow input after 24 hours).
 
 ### 3. iOS Live Activity helper — ✅ shipped in 3.2.0
@@ -626,11 +626,11 @@ v2.6 polishes the rough edges that surface during on-call.
   at once. Making that safe needs a Darwin-notification-driven cache-invalidation redesign
   across all three, which is its own milestone, not a bolt-on. Until then: **one process runs
   the scheduler; other processes (widgets/extensions) may only read** from the shared
-  container; since 3.5.1 through `IosSharedTaskReader`.
+  container; since 3.5.2 through `IosSharedTaskReader`.
 - ✅ `BackgroundDownloadStateStore` (background-URLSession completion tracking) follows
-  `appGroupIdentifier` since 3.5.1, including transfers in flight at the time of the move.
+  `appGroupIdentifier` since 3.5.2, including transfers in flight at the time of the move.
 
-### 4. Per-task QoS profiles — ✅ shipped in 3.5.1
+### 4. Per-task QoS profiles — ✅ shipped in 3.5.2
 - ✅ `TaskQoSProfile` with `MEDIA_UPLOAD_OVER_WIFI`, `META_SYNC_BACKGROUND` and
   `CRITICAL_DEFERRED`. Each is a plain `Constraints` + `TaskPriority` pair, applied with
   `TaskRequest.withProfile()` or by passing `profile.constraints` to `enqueue`.

@@ -1,6 +1,6 @@
 # Runbook: "my task is not running"
 
-Start with step 1 and stop at the first match. Written against v3.5.1. Setup problems are in
+Start with step 1 and stop at the first match. Written against v3.5.2. Setup problems are in
 [TROUBLESHOOTING.md](./TROUBLESHOOTING.md); this page is for a task that worked before, or works on
 some devices.
 
@@ -106,7 +106,7 @@ since the cause may be temporary, up to `maxRetries`. Without `maxRetries` that 
 |---|---|
 | It finished long ago and its history was pruned | — |
 | It was enqueued under another id, or the app's data was cleared | — |
-| iOS, up to 3.5.0: it waited more than 7 days | `No metadata found for task` or `No metadata found for dynamic task`. Clean-up deleted data of tasks still scheduled. Fixed in 3.5.1; tasks already affected must be enqueued again |
+| iOS, up to 3.5.0: it waited more than 7 days | `No metadata found for task` or `No metadata found for dynamic task`. Clean-up deleted data of tasks still scheduled. Fixed in 3.5.2; tasks already affected must be enqueued again |
 
 ## It starts and fails at once
 

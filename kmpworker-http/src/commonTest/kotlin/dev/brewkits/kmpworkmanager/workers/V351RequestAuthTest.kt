@@ -50,7 +50,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** HMAC signing and token refresh on the workers that gained them in 3.5.1. */
+/** HMAC signing and token refresh on the workers that gained them in 3.5.2 (the 3.5.1 work). */
 class V351RequestAuthTest {
 
     private val signing = HmacSigningConfig(secretKey = "0123456789abcdef", signBody = false)

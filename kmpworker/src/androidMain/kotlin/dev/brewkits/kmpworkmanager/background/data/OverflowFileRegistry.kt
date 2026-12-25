@@ -148,7 +148,7 @@ internal object OverflowFileRegistry {
         synchronized(migrationLock) {
             if (legacyMigrationDone) return
             try {
-                // Up to 3.5.1. An entry that is there already is newer.
+                // Up to 3.5.0. An entry that is there already is newer.
                 val cachedEntries = File(context.cacheDir, REGISTRY_DIR_NAME).listFiles().orEmpty()
                 cachedEntries.filter { it.name.endsWith(ENTRY_SUFFIX) }.forEach { cached ->
                     val target = File(registryDir(context), cached.name)
