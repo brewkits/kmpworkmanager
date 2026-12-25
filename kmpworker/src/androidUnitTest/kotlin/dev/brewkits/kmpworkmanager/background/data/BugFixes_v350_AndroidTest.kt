@@ -69,7 +69,7 @@ class BugFixes_v350_AndroidTest {
     }
 
     private fun overflowFiles(): List<File> =
-        context.cacheDir.listFiles { f: File -> f.name.startsWith("kmp_input_") }?.toList() ?: emptyList()
+        context.noBackupFilesDir.listFiles { f: File -> f.name.startsWith("kmp_input_") }?.toList() ?: emptyList()
 
     @BeforeTest
     fun setUp() {

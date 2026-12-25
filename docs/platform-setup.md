@@ -75,11 +75,7 @@ kotlin {
                 android:value="androidx.startup" />
         </provider>
 
-        <!-- Alarm Receiver for exact alarms -->
-        <receiver
-            android:name="dev.brewkits.kmpworkmanager.sample.background.data.AlarmReceiver"
-            android:enabled="true"
-            android:exported="false" />
+        <!-- Exact alarms need no entry: the library declares its receivers itself. -->
 
     </application>
 </manifest>
@@ -736,7 +732,11 @@ xcrun simctl spawn booted log stream --predicate 'subsystem == "com.apple.BGTask
    startActivity(intent)
    ```
 
-3. Verify `AlarmReceiver` is registered in `AndroidManifest.xml`
+3. If you return a receiver of your own from `getAlarmReceiverClass()`, verify that it is registered in
+   `AndroidManifest.xml`. The receivers of the library are registered by its own manifest.
+
+Alarms are set again after a reboot, after an app update, and when the user grants the permission
+again. Alarms that came due while the device was off are not made up for.
 
 > **On iOS this is not a permission bug to fix.** iOS has no exact-alarm primitive at all —
 > by default `TaskTrigger.Exact` only shows a local notification and does not run your worker

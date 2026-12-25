@@ -42,16 +42,16 @@ class V351OverflowCleanupTest {
 
     @After
     fun clear() {
-        context.cacheDir.deleteRecursively()
-        context.cacheDir.mkdirs()
+        context.noBackupFilesDir.deleteRecursively()
+        context.noBackupFilesDir.mkdirs()
         AlarmStore.getFutureAlarms(context).forEach { AlarmStore.remove(context, it.id) }
     }
 
-    private fun files() = context.cacheDir.listFiles { f: File -> f.name.startsWith("kmp_input_") }!!.toList()
+    private fun files() = context.noBackupFilesDir.listFiles { f: File -> f.name.startsWith("kmp_input_") }!!.toList()
 
     private fun cleanUpDaysLater(): Int {
         val old = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(3)
-        context.cacheDir.walk().filter { it.isFile }.forEach { it.setLastModified(old) }
+        context.noBackupFilesDir.walk().filter { it.isFile }.forEach { it.setLastModified(old) }
         return OverflowFileRegistry.deleteOrphans(context)
     }
 
@@ -86,7 +86,7 @@ class V351OverflowCleanupTest {
     fun futureAlarm_keepsItsInput_andADueOneDoesNot() {
         val dayMs = TimeUnit.DAYS.toMillis(1)
         for ((id, atMs) in listOf("future" to dayMs, "past" to -3 * dayMs)) {
-            val file = File(context.cacheDir, "kmp_input_$id.json").apply { writeText(large) }
+            val file = File(context.noBackupFilesDir, "kmp_input_$id.json").apply { writeText(large) }
             OverflowFileRegistry.register(context, id, file.absolutePath)
             AlarmStore.save(
                 context, AlarmStore.AlarmMetadata(id, System.currentTimeMillis() + atMs, "W", large)
@@ -107,22 +107,22 @@ class V351OverflowCleanupTest {
         object : AlarmBootReceiver() {
             override fun getAlarmReceiverClass() = DefaultAlarmReceiver::class.java
         }.onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
-        if (files().isEmpty()) error("precondition: the restored alarm's input must have spilled")
 
+        // Since 3.5.2 the input of an alarm is only in AlarmStore.
         assertEquals(0, cleanUpDaysLater())
-        assertEquals(large, files().single().readText())
+        assertEquals(large, AlarmStore.find(context, "boot")?.inputJson)
     }
 
     @Test
     fun orphans_andTheirRegistryEntries_areRemoved() {
-        File(context.cacheDir, "kmp_input_unowned.json").writeText(large)
-        val finished = File(context.cacheDir, "kmp_input_finished.json").apply { writeText(large) }
+        File(context.noBackupFilesDir, "kmp_input_unowned.json").writeText(large)
+        val finished = File(context.noBackupFilesDir, "kmp_input_finished.json").apply { writeText(large) }
         OverflowFileRegistry.register(context, "finished", finished.absolutePath)
         finished.delete()
 
         assertEquals(0, OverflowFileRegistry.deleteOrphans(context), "a new file may not be registered yet")
         assertEquals(1, cleanUpDaysLater())
-        assertTrue(File(context.cacheDir, "overflow_registry").listFiles()!!.isEmpty())
+        assertTrue(File(context.noBackupFilesDir, "overflow_registry").listFiles()!!.isEmpty())
     }
 
     @Test

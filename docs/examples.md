@@ -110,62 +110,48 @@ scheduler.enqueue(
 
 ## Exact Alarms (Android)
 
-**v3.0+**: Exact alarms now have automatic fallback to WorkManager when permission is denied.
+The library declares its receivers itself and sets the alarms again after a reboot. The app needs the
+permission, which users can take away at any time:
 
-### 1. Create Your AlarmReceiver
+```xml
+<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+```
+
+Without it, `enqueue` returns `ScheduleResult.REJECTED_OS_POLICY`. There is no automatic fallback; if
+approximate timing will do, schedule a `TaskTrigger.OneTime` with a delay instead.
+
+An exact alarm runs in a `BroadcastReceiver`, so its worker has only a few seconds. Constraints,
+`maxRetries` and `deadlineMs` have no effect on it. For longer work, enqueue a `OneTime` task from the
+alarm's worker.
+
+### Your own receiver (optional)
+
+Extend `BaseAlarmReceiver`, which takes care of the coroutine scope, the time limit and the clean-up:
 
 ```kotlin
-// In your app module (not library)
-class MyAlarmReceiver : AlarmReceiver() {
-    override fun handleAlarm(
+class MyAlarmReceiver : BaseAlarmReceiver() {
+    override suspend fun doAlarmWork(
         context: Context,
         taskId: String,
         workerClassName: String,
         inputJson: String?
     ) {
-        // Reach the factory you passed to KmpWorkManager.initialize()
-        val workerFactory = KmpWorkManager.getInstance().workerFactory
-        val worker = workerFactory.createWorker(workerClassName)
-
-        CoroutineScope(Dispatchers.IO).launch {
-            worker?.doWork(inputJson)
-        }
+        showNotification(context, inputJson)
     }
+}
+
+class MyTaskScheduler(context: Context) : NativeTaskScheduler(context) {
+    override fun getAlarmReceiverClass(): Class<out AlarmReceiver> = MyAlarmReceiver::class.java
 }
 ```
 
-### 2. Register in AndroidManifest.xml
+Register it in your manifest, and use `MyTaskScheduler` where you schedule:
 
 ```xml
-<manifest>
-    <!-- Permissions -->
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <application>
-        <!-- Alarm Receiver -->
-        <receiver
-            android:name=".MyAlarmReceiver"
-            android:enabled="true"
-            android:exported="false" />
-    </application>
-</manifest>
+<receiver android:name=".MyAlarmReceiver" android:exported="false" />
 ```
 
-### 3. Extend NativeTaskScheduler
-
-```kotlin
-class MyTaskScheduler(context: Context) : NativeTaskScheduler(context) {
-    override fun getAlarmReceiverClass(): Class<out AlarmReceiver> {
-        return MyAlarmReceiver::class.java
-    }
-}
-
-// Register it with whatever DI you use, e.g. a Koin module:
-single<BackgroundTaskScheduler> { MyTaskScheduler(androidContext()) }
-```
-
-### 4. Schedule Exact Alarms
+### Schedule Exact Alarms
 
 ```kotlin
 // Reminder in 1 hour
@@ -194,8 +180,6 @@ scheduler.enqueue(
     workerClassName = "DailyAlarmWorker"
 )
 ```
-
-**Auto-Fallback**: If permission is denied, automatically falls back to WorkManager OneTime task with appropriate delay.
 
 ---
 

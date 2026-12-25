@@ -59,7 +59,7 @@ out of scope: both can read and change everything the app can.
 ## Secrets in task input
 
 Task input has to survive a restart, so it is written to disk: by WorkManager in its database (and
-large input in `cacheDir`) on Android, and as JSON files on iOS. That includes what built-in
+large input in `noBackupFilesDir`, the input of exact alarms in `SharedPreferences`) on Android, and as JSON files on iOS. That includes what built-in
 workers take in their config: `hmacSigning.secretKey`, tokens in `headers`, and the
 `tokenRefresh` body.
 

@@ -11,7 +11,10 @@ import dev.brewkits.kmpworkmanager.background.domain.*
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -19,6 +22,7 @@ import kotlinx.serialization.json.JsonObject
 /**
  * Base class for [KmpWorker] and [KmpHeavyWorker].
  */
+@Suppress("TooGenericExceptionCaught", "InstanceOfCheckForException") // Whatever the app's worker throws.
 abstract class BaseKmpWorker : CoroutineWorker {
 
     companion object {
@@ -66,27 +70,56 @@ abstract class BaseKmpWorker : CoroutineWorker {
     protected var overflowInputFile: java.io.File? = null
     protected open val workerLogTag: String get() = "BaseKmpWorker"
 
+    /** Throws [InputLostException] if the input was too large for WorkManager and its file is gone. */
     protected suspend fun resolveInputJson(): String? {
         val overflowPath = inputData.getString(NativeTaskScheduler.KEY_INPUT_JSON_FILE)
-        if (overflowPath != null) {
-            val file = java.io.File(overflowPath)
-            return try {
-                if (withContext(kotlinx.coroutines.Dispatchers.IO) { file.exists() }) {
-                    val content = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        file.bufferedReader().use { it.readText() }
-                    }
-                    overflowInputFile = file
-                    content
-                } else {
-                    Logger.w(LogTags.WORKER, "Overflow input file missing: $overflowPath")
-                    null
+            ?: return inputData.getString("inputJson")
+        val file = java.io.File(overflowPath)
+        return withContext(Dispatchers.IO) {
+            if (!file.exists()) throw InputLostException(overflowPath)
+            file.readText()
+        }.also { overflowInputFile = file }
+    }
+
+    /** Not `null` instead of the input: the worker would do its work for nothing, or for everything. */
+    internal class InputLostException(path: String) : Exception("Overflow input file missing: $path")
+
+    /** Runs that the worker itself failed. See [FreeAttempts]. */
+    internal fun failedAttempts(): Int =
+        (runAttemptCount - FreeAttempts.count(applicationContext, id)).coerceAtLeast(0)
+
+    /** Creates the worker that the app registered, runs and closes it. */
+    @Suppress("TooGenericExceptionCaught") // close() is the app's code, and the result is there already.
+    internal suspend fun runWorker(workerClassName: String, inputJson: String?): WorkerResult {
+        val notFound = WorkerResult.Failure("Worker not found: $workerClassName")
+        val worker = try {
+            workerFactory.createWorker(workerClassName)
+        } catch (e: IllegalArgumentException) {
+            // What AndroidWorkerFactory asks a factory to throw for a name it does not know.
+            Logger.e(LogTags.WORKER, "The factory cannot create worker $workerClassName", e)
+            return notFound
+        }
+        if (worker == null) {
+            Logger.e(LogTags.WORKER, "Worker not found: $workerClassName — not registered in factory")
+            return notFound
+        }
+        val env = WorkerEnvironment(
+            progressListener = object : ProgressListener {
+                override fun onProgressUpdate(progress: WorkerProgress) {
+                    setProgressAsync(Data.Builder().putInt("progress", progress.progress).build())
                 }
+            },
+            isCancelled = { isStopped }
+        )
+        try {
+            return worker.doWork(inputJson, env)
+        } finally {
+            try {
+                worker.close()
             } catch (e: Exception) {
-                Logger.e(LogTags.WORKER, "Failed to read overflow input file: $overflowPath", e)
-                null
+                Logger.w(LogTags.WORKER, "Worker.close() threw for $workerClassName: ${e.message}")
             }
         }
-        return inputData.getString("inputJson")
     }
 
     protected fun checkBatteryGuard(): Boolean {
@@ -159,7 +192,9 @@ abstract class BaseKmpWorker : CoroutineWorker {
         val totalSteps = inputData.getInt(NativeTaskScheduler.KEY_TOTAL_STEPS, -1).takeIf { it >= 0 }
 
         val startTime = System.currentTimeMillis()
+        val attempt = failedAttempts()
         var isRetrying = false
+        var isDeferred = false
         var wasCancelled = false
         var historyStatus: ExecutionStatus? = null
         var historyDuration = 0L
@@ -236,6 +271,7 @@ abstract class BaseKmpWorker : CoroutineWorker {
 
             if (checkBatteryGuard()) {
                 isRetrying = true
+                isDeferred = true
                 historyStatus = ExecutionStatus.FAILURE
                 historyErrorMessage = "Deferred — battery below configured minimum"
                 return Result.retry()
@@ -308,17 +344,17 @@ abstract class BaseKmpWorker : CoroutineWorker {
                             platform = "android",
                             error = result.message,
                             durationMs = duration,
-                            retryCount = runAttemptCount
+                            retryCount = attempt
                         )
                     )
                     // Honor an explicit retry ceiling stamped into inputData by the caller/plugin.
                     // Semantics: maxRetries=N → at most N+1 total runs (1 initial + N retries).
-                    // runAttemptCount is 0-based, so retries are exhausted once runAttemptCount >= N.
+                    // attempt is 0-based, so retries are exhausted once attempt >= N.
                     // Absent key → -1 → uncapped (back-compat with existing WorkRequests).
-                    // Mirrors iOS DynamicTaskDispatcher.handleOneTimeResult (effectiveCap = 1 +
-                    // maxRetries) and the attemptCap ceiling used by the WorkerResult.Retry branch below.
+                    // Mirrors iOS TaskRun.afterResult and the attemptCap ceiling used by
+                    // the WorkerResult.Retry branch below.
                     val maxRetries = inputData.getInt(NativeTaskScheduler.KEY_MAX_RETRIES, -1)
-                    val retriesExhausted = maxRetries in 0..runAttemptCount
+                    val retriesExhausted = maxRetries in 0..attempt
                     val willRetry = result.shouldRetry && !retriesExhausted
                     historyStatus = if (willRetry) ExecutionStatus.FAILURE else ExecutionStatus.ABANDONED
                     historyErrorMessage = result.message
@@ -330,7 +366,8 @@ abstract class BaseKmpWorker : CoroutineWorker {
                             Logger.w(
                                 LogTags.WORKER,
                                 "$workerLogTag retry cap reached for $workerClassName " +
-                                    "(maxRetries=$maxRetries, runAttemptCount=$runAttemptCount). Marking as permanent failure."
+                                    "(maxRetries=$maxRetries, attempt=$attempt). " +
+                                    "Marking as permanent failure."
                             )
                         }
                         return Result.failure()
@@ -341,20 +378,21 @@ abstract class BaseKmpWorker : CoroutineWorker {
                         LogTags.WORKER,
                         "$workerLogTag retry: $workerClassName — ${result.reason}" +
                             (result.delayMs?.let { " (delayMs=$it)" } ?: "") +
-                            (result.attemptCap?.let { " (attemptCap=$it, runAttemptCount=$runAttemptCount)" } ?: "")
+                            (result.attemptCap?.let { " (attemptCap=$it, attempt=$attempt)" } ?: "")
                     )
 
-                    // Honor attemptCap as a hard ceiling. runAttemptCount is 0-based, so
-                    // attemptCap=3 means we accept runs 0, 1, 2 — retry only if (runAttemptCount + 1) < cap.
-                    // Precedence mirrors iOS handleOneTimeResult: the per-result attemptCap wins;
+                    // Honor attemptCap as a hard ceiling. attempt is 0-based, so
+                    // attemptCap=3 means we accept runs 0, 1, 2 — retry only if (attempt + 1) < cap.
+                    // Precedence mirrors iOS TaskRun.afterResult: the per-result attemptCap wins;
                     // otherwise fall back to Constraints.maxRetries (N retries → cap of N+1 total
                     // runs) stamped into inputData; otherwise uncapped (WorkManager quota governs).
                     val cap = result.attemptCap
                         ?: attemptCapFor(inputData.getInt(NativeTaskScheduler.KEY_MAX_RETRIES, -1))
-                    if (cap != null && runAttemptCount + 1 >= cap) {
+                    if (cap != null && attempt + 1 >= cap) {
                         Logger.w(
                             LogTags.WORKER,
-                            "$workerLogTag retry cap reached for $workerClassName (cap=$cap, attempt=$runAttemptCount). Marking as permanent failure."
+                            "$workerLogTag retry cap reached for $workerClassName (cap=$cap, attempt=$attempt). " +
+                                "Marking as permanent failure."
                         )
                         TaskEventManager.emit(
                             TaskCompletionEvent(
@@ -372,7 +410,7 @@ abstract class BaseKmpWorker : CoroutineWorker {
                                 platform = "android",
                                 error = "Retry cap reached: ${result.reason}",
                                 durationMs = duration,
-                                retryCount = runAttemptCount
+                                retryCount = attempt
                             )
                         )
                         historyStatus = ExecutionStatus.ABANDONED
@@ -393,7 +431,7 @@ abstract class BaseKmpWorker : CoroutineWorker {
                             platform = "android",
                             error = "Retry requested: ${result.reason}",
                             durationMs = duration,
-                            retryCount = runAttemptCount
+                            retryCount = attempt
                         )
                     )
                     historyStatus = ExecutionStatus.FAILURE
@@ -402,10 +440,14 @@ abstract class BaseKmpWorker : CoroutineWorker {
                     return Result.retry()
                 }
             }
-        } catch (e: CancellationException) {
-            wasCancelled = true
-            throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // WorkManager stopped this run. It starts another one, unless the work was cancelled.
+            if (e is CancellationException && !currentCoroutineContext().isActive) {
+                wasCancelled = true
+                throw e
+            }
+            // Else it is the worker's own, from withTimeout() for example, and a failure like any other.
+            // WorkManager would take it, and any Error, for a permanent one, and nobody would know.
             val duration = System.currentTimeMillis() - startTime
             historyDuration = duration
 
@@ -424,8 +466,15 @@ abstract class BaseKmpWorker : CoroutineWorker {
                 || e is ClassNotFoundException                                          // Worker class gone
                 || e is java.lang.reflect.InvocationTargetException                     // Reflection wiring broken
                 || e is InstantiationException                                          // Worker can't be constructed
+                || e is LinkageError || e is NotImplementedError                        // Broken build, TODO()
+                || e is InputLostException
 
-            Logger.e(LogTags.WORKER, "$workerLogTag ${if (isPermanentFailure) "permanent failure" else "crashed"}: $workerClassName", e)
+            // As for WorkerResult.Failure(shouldRetry = true).
+            val maxRetries = inputData.getInt(NativeTaskScheduler.KEY_MAX_RETRIES, -1)
+            val willRetry = !isPermanentFailure && maxRetries !in 0..attempt
+
+            val outcome = if (willRetry) "crashed" else "permanent failure"
+            Logger.e(LogTags.WORKER, "$workerLogTag $outcome: $workerClassName", e)
 
             val completionEvent = TaskCompletionEvent(
                 taskName = workerClassName,
@@ -454,12 +503,12 @@ abstract class BaseKmpWorker : CoroutineWorker {
                     platform = "android",
                     error = e.message ?: "Unknown exception",
                     durationMs = duration,
-                    retryCount = runAttemptCount
+                    retryCount = attempt
                 )
             )
-            historyStatus = if (isPermanentFailure) ExecutionStatus.ABANDONED else ExecutionStatus.FAILURE
+            historyStatus = if (willRetry) ExecutionStatus.FAILURE else ExecutionStatus.ABANDONED
             historyErrorMessage = e.message ?: "Unknown exception"
-            if (isPermanentFailure) {
+            if (!willRetry) {
                 return Result.failure()
             } else {
                 isRetrying = true
@@ -487,6 +536,13 @@ abstract class BaseKmpWorker : CoroutineWorker {
                     }
                 }
 
+                if (isDeferred || wasCancelled) {
+                    FreeAttempts.add(applicationContext, id)
+                } else if (!isRetrying) {
+                    // Periodic work too: WorkManager starts to count from zero for each period.
+                    FreeAttempts.clear(applicationContext, id)
+                }
+
                 if (historyStatus != null) {
                     runCatching {
                         KmpWorkManagerRuntime.executionHistoryStore?.save(
@@ -510,7 +566,7 @@ abstract class BaseKmpWorker : CoroutineWorker {
                                 completedSteps = if (historyStatus == ExecutionStatus.SUCCESS) 1 else 0,
                                 failedStep = if (historyStatus != ExecutionStatus.SUCCESS) (stepIndex ?: 0) else null,
                                 errorMessage = historyErrorMessage,
-                                retryCount = runAttemptCount,
+                                retryCount = attempt,
                                 platform = "android",
                                 workerClassNames = listOf(workerClassName)
                             )

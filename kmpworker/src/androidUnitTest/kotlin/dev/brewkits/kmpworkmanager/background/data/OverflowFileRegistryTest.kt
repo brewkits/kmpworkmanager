@@ -50,7 +50,7 @@ class OverflowFileRegistryTest {
         get() = context.getSharedPreferences("dev.brewkits.kmpworkmanager.overflow_files", Context.MODE_PRIVATE)
 
     private val registryDir
-        get() = File(context.cacheDir, "overflow_registry")
+        get() = File(context.noBackupFilesDir, "overflow_registry")
 
     @Before
     fun setUp() {

@@ -12,6 +12,7 @@ import android.os.StatFs
 import android.os.PowerManager
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import dev.brewkits.kmpworkmanager.background.data.AlarmStore
 import dev.brewkits.kmpworkmanager.background.data.NativeTaskScheduler
 import kotlinx.coroutines.guava.await
 
@@ -32,14 +33,17 @@ class AndroidWorkerDiagnostics(
 
     private val workManager = WorkManager.getInstance(context)
 
+    private val statesByRelevance = listOf(
+        WorkInfo.State.RUNNING, WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED,
+        WorkInfo.State.FAILED, WorkInfo.State.CANCELLED, WorkInfo.State.SUCCEEDED
+    )
+
     override suspend fun getSchedulerStatus(): SchedulerStatus {
         // Get all pending/running work. Must match the tag NativeTaskScheduler actually
         // applies (NativeTaskScheduler.TAG_KMP_TASK = "kmp-worker-task") — a stale literal
         // here previously never matched any WorkRequest, so this always reported 0 tasks.
         val workInfos = workManager.getWorkInfosByTag(NativeTaskScheduler.TAG_KMP_TASK).await()
-        val pendingTasks = workInfos.count {
-            it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING
-        }
+        val pendingTasks = workInfos.count { !it.state.isFinished } + AlarmStore.all(context).size
 
         return SchedulerStatus(
             isReady = true,
@@ -80,7 +84,9 @@ class AndroidWorkerDiagnostics(
         } ?: run {
             // Fallback: look up by unique work name (used for chains and named tasks)
             try {
-                workManager.getWorkInfosForUniqueWork(id).await().firstOrNull()
+                workManager.getWorkInfosForUniqueWork(id).await()
+                    // A chain has one entry for each step: the one that tells how the chain is doing.
+                    .minByOrNull { statesByRelevance.indexOf(it.state) }
             } catch (_: Exception) {
                 null
             }

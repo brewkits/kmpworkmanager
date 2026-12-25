@@ -11,9 +11,11 @@ import androidx.core.app.NotificationCompat
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import dev.brewkits.kmpworkmanager.KmpWorkManagerAndroid
+import dev.brewkits.kmpworkmanager.R
 import dev.brewkits.kmpworkmanager.background.domain.*
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
+import kotlinx.coroutines.CancellationException
 
 /**
  * Android implementation for "heavy" tasks that run as a foreground service.
@@ -205,7 +207,10 @@ open class KmpHeavyWorker(
         // how many times this repeats before the chain gives up.
         try {
             setForeground(createForegroundInfo())
+        } catch (e: CancellationException) {
+            throw e // Is an IllegalStateException too.
         } catch (e: SecurityException) {
+            if (isPeriodic) return doPeriodicWorkInBackground(e)
             Logger.e(
                 LogTags.WORKER,
                 "Foreground service start denied (SecurityException). " +
@@ -221,6 +226,7 @@ open class KmpHeavyWorker(
         } catch (e: IllegalStateException) {
             // ForegroundServiceStartNotAllowedException (API 31+) and
             // ForegroundServiceTypeException (API 34+) both extend IllegalStateException.
+            if (isPeriodic) return doPeriodicWorkInBackground(e)
             Logger.e(
                 LogTags.WORKER,
                 "Foreground service start not allowed: ${e::class.simpleName} — ${e.message}. " +
@@ -238,6 +244,17 @@ open class KmpHeavyWorker(
         return doWorkInternal()
     }
 
+    private val isPeriodic: Boolean get() = "type-periodic" in tags
+
+    /**
+     * A periodic task is due mostly when the app is in the background, from where Android 12 and later
+     * rarely allow a foreground service. Without one it still gets the ten minutes of any other worker.
+     */
+    private suspend fun doPeriodicWorkInBackground(cause: Exception): Result {
+        Logger.w(LogTags.WORKER, "No foreground service (${cause.message}): running the periodic task without it")
+        return doWorkInternal()
+    }
+
     /**
      * Enforces `maxRetries` for a foreground service that never starts. The worker's own cap is
      * checked in [doWorkInternal], which such a run does not reach, so a manifest mistake used to
@@ -245,7 +262,7 @@ open class KmpHeavyWorker(
      */
     private suspend fun retryUnlessExhausted(cause: Exception): Result {
         val cap = attemptCapFor(inputData.getInt(NativeTaskScheduler.KEY_MAX_RETRIES, -1))
-        if (cap == null || runAttemptCount + 1 < cap) return Result.retry()
+        if (cap == null || failedAttempts() + 1 < cap) return Result.retry()
         val workerClassName = inputData.getString("workerClassName") ?: this::class.java.simpleName
         Logger.e(LogTags.WORKER, "$workerLogTag retry cap reached for $workerClassName (cap=$cap). Giving up.")
         TaskEventManager.emit(
@@ -255,38 +272,24 @@ open class KmpHeavyWorker(
                 message = "Foreground service could not start: ${cause.message}"
             )
         )
+        FreeAttempts.clear(applicationContext, id)
         return Result.failure()
     }
 
-    override suspend fun performWork(workerClassName: String, inputJson: String?): WorkerResult {
-        val worker = workerFactory.createWorker(workerClassName)
-            ?: run {
-                Logger.e(LogTags.WORKER, "Worker not found: $workerClassName")
-                return WorkerResult.Failure("Worker not found: $workerClassName")
-            }
-
-        val env = WorkerEnvironment(
-            progressListener = object : ProgressListener {
-                override fun onProgressUpdate(progress: WorkerProgress) {
-                    setProgressAsync(androidx.work.Data.Builder().putInt("progress", progress.progress).build())
-                }
-            },
-            isCancelled = { isStopped }
-        )
-
-        return worker.doWork(inputJson, env)
-    }
+    override suspend fun performWork(workerClassName: String, inputJson: String?): WorkerResult =
+        runWorker(workerClassName, inputJson)
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
         return createForegroundInfo()
     }
 
     private fun createForegroundInfo(): ForegroundInfo {
-        val title = "Background Task Running"
-        val content = "A background operation is in progress."
+        val title = configNotificationTitle
+            ?: applicationContext.getString(R.string.kmp_heavy_worker_notification_default_title)
+        val content = applicationContext.getString(R.string.kmp_heavy_worker_notification_default_text)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val name = "Background Workers"
+            val name = applicationContext.getString(R.string.kmp_heavy_worker_notification_channel_name)
             val importance = NotificationManager.IMPORTANCE_LOW
             val channel = NotificationChannel(NOTIFICATION_CHANNEL_ID, name, importance)
             val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

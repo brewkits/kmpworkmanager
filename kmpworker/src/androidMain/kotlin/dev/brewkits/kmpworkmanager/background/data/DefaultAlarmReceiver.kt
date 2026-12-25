@@ -12,6 +12,11 @@ import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 /**
  * Default implementation of [AlarmReceiver] used when the host app does not register a
@@ -28,6 +33,7 @@ import dev.brewkits.kmpworkmanager.utils.LogTags
  * only thing this class adds is resolving and invoking the worker, exactly the recipe
  * [BaseAlarmReceiver]'s own KDoc documents for a host-authored subclass.
  */
+@Suppress("InstanceOfCheckForException") // A cancellation is a failure too if it is the worker's own.
 internal class DefaultAlarmReceiver : BaseAlarmReceiver() {
 
     override suspend fun doAlarmWork(
@@ -72,6 +78,14 @@ internal class DefaultAlarmReceiver : BaseAlarmReceiver() {
         val result = try {
             worker.doWork(inputJson, env)
         } catch (e: Exception) {
+            if (e is CancellationException && !currentCoroutineContext().isActive) {
+                // The time of a BroadcastReceiver is over. Nobody else would tell.
+                withContext(NonCancellable) {
+                    val message = "Stopped after $workTimeoutMs ms, the limit for exact alarms"
+                    emitFailure(taskId, workerClassName, message, startTime, System.currentTimeMillis() - startTime)
+                }
+                throw e
+            }
             Logger.e(LogTags.ALARM, "Worker '$workerClassName' threw for exact alarm '$taskId'", e)
             emitFailure(taskId, workerClassName, "Worker threw: ${e.message}", startTime)
             return
