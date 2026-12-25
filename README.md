@@ -294,7 +294,8 @@ and no recovery mechanism for incomplete work. Getting it wrong means your tasks
 
 - **3.5.2** (includes 3.5.1, which was not published on its own): many fixes for tasks and chains that were lost, ran
   twice, or did not run; request signing and token refresh on every HTTP worker; TLS pinning for background
-  transfers on iOS. Android apps need `compileSdk` 35 or later.
+  transfers on iOS. The library now uses WorkManager 2.10.5,
+  so Android apps need `compileSdk` 35 or later. Their `targetSdk` can stay as it is.
 - **3.5.0:** `kmpworker-testing` with a fake scheduler for your unit tests.
 - **3.4.0:** tags and group cancellation, `deadlineMs`, data between the steps of a chain, `ExistingPolicy.UPDATE`,
   `observeTaskState` and `queryTasks`, bandwidth limits, background uploads on iOS.
