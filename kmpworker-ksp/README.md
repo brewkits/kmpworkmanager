@@ -10,7 +10,7 @@ manual factory boilerplate and preventing "worker not found" runtime errors.
 ```kotlin
 // build.gradle.kts (project level)
 plugins {
-    id("com.google.devtools.ksp") version "2.1.0-1.0.29" apply false
+    id("com.google.devtools.ksp") version "2.1.21-2.0.1" apply false // matches your Kotlin version
 }
 
 // build.gradle.kts (app / KMP module level)
@@ -22,10 +22,20 @@ plugins {
 ### 2. Add Dependencies
 
 ```kotlin
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation("dev.brewkits:kmpworkmanager:<version>")
+            implementation("dev.brewkits:kmpworker-annotations:<version>")
+        }
+    }
+}
+
 dependencies {
-    implementation("dev.brewkits:kmpworkmanager:2.4.3")
-    implementation("dev.brewkits:kmpworker-annotations:2.4.3")
-    ksp("dev.brewkits:kmpworker-ksp:2.4.3")
+    // One line for each target. In a plain Android module: ksp("dev.brewkits:kmpworker-ksp:<version>")
+    add("kspAndroid", "dev.brewkits:kmpworker-ksp:<version>")
+    add("kspIosArm64", "dev.brewkits:kmpworker-ksp:<version>")
+    add("kspIosSimulatorArm64", "dev.brewkits:kmpworker-ksp:<version>")
 }
 ```
 

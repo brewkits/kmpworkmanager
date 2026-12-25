@@ -6,9 +6,6 @@
     <ID>ComplexCondition:SecurityValidator.kt$SecurityValidator$hostname == "169.254.169.254" || // AWS / GCP / Azure instance metadata hostname == "fd00:ec2::254" || // AWS IPv6 metadata hostname == "100.100.100.200" || // Alibaba Cloud ECS metadata hostname == "metadata.google.internal"</ID>
     <ID>ComplexCondition:SecurityValidator.kt$SecurityValidator$hostname.contains("0x", ignoreCase = true) &amp;&amp; hostname.all { it.isDigit() || it == '.' || it.lowercaseChar() in 'a'..'f' || it.lowercaseChar() == 'x' }</ID>
     <ID>CyclomaticComplexMethod:AlarmBootReceiver.kt$AlarmBootReceiver$final override fun onReceive(context: Context, intent: Intent)</ID>
-    <ID>CyclomaticComplexMethod:AppendOnlyQueue.kt$AppendOnlyQueue$private fun countTotalLinesByScanning(url: NSURL): Int</ID>
-    <ID>CyclomaticComplexMethod:AppendOnlyQueue.kt$AppendOnlyQueue$private fun migrateFromTextToBinary()</ID>
-    <ID>CyclomaticComplexMethod:AppendOnlyQueue.kt$AppendOnlyQueue$private fun streamCompactionToFile(srcUrl: NSURL, dstUrl: NSURL, headIndex: Int): Int</ID>
     <ID>CyclomaticComplexMethod:BaseKmpWorker.kt$BaseKmpWorker$protected suspend fun doWorkInternal(): Result</ID>
     <ID>CyclomaticComplexMethod:ChainExecutor.kt$ChainExecutor$private suspend fun executeTask( task: TaskRequest, chainId: String? = null, stepIndex: Int? = null, retryCount: Int = 0 ): WorkerResult</ID>
     <ID>CyclomaticComplexMethod:ChainExecutor.kt$ChainExecutor$suspend fun executeChainsInBatch( maxChains: Int = 3, totalTimeoutMs: Long = chainTimeout, deadlineEpochMs: Long? = null ): Int</ID>
@@ -32,11 +29,9 @@
     <ID>InstanceOfCheckForException:BaseKmpWorker.kt$BaseKmpWorker$e is java.lang.reflect.InvocationTargetException</ID>
     <ID>InstanceOfCheckForException:BaseKmpWorker.kt$BaseKmpWorker$e is kotlinx.serialization.SerializationException</ID>
     <ID>InstanceOfCheckForException:IosFileStorage.kt$IosFileStorage$e is kotlinx.coroutines.CancellationException</ID>
-    <ID>LargeClass:AppendOnlyQueue.kt$AppendOnlyQueue</ID>
     <ID>LargeClass:ChainExecutor.kt$ChainExecutor</ID>
     <ID>LargeClass:IosFileStorage.kt$IosFileStorage</ID>
     <ID>LargeClass:NativeTaskScheduler.kt$NativeTaskScheduler : BackgroundTaskScheduler</ID>
-    <ID>LoopWithTooManyJumpStatements:AppendOnlyQueue.kt$AppendOnlyQueue$while</ID>
     <ID>LoopWithTooManyJumpStatements:ChainExecutor.kt$ChainExecutor$for</ID>
     <ID>LoopWithTooManyJumpStatements:DynamicTaskDispatcher.kt$DynamicTaskDispatcher$while</ID>
     <ID>LoopWithTooManyJumpStatements:OverflowFileRegistry.kt$OverflowFileRegistry$for</ID>
@@ -48,17 +43,6 @@
     <ID>MaxLineLength:AndroidEventStore.kt$AndroidEventStore$Logger.d(LogTags.SCHEDULER, "AndroidEventStore: Retrieved ${unconsumed.size} unconsumed events ($totalLines total lines)")</ID>
     <ID>MaxLineLength:AndroidEventStore.kt$AndroidEventStore$Logger.e(LogTags.SCHEDULER, "AndroidEventStore: disk critically low ($usableSpace bytes), skipping save")</ID>
     <ID>MaxLineLength:AndroidEventStore.kt$AndroidEventStore$Logger.w(LogTags.SCHEDULER, "AndroidEventStore: Failed to parse event, skipping: ${e.message}")</ID>
-    <ID>MaxLineLength:AppendOnlyQueue.kt$AppendOnlyQueue$Logger.e(LogTags.QUEUE, "CRC mismatch! Expected: ${expectedCrc.toString(16)}, Actual: ${actualCrc.toString(16)}")</ID>
-    <ID>MaxLineLength:AppendOnlyQueue.kt$AppendOnlyQueue$Logger.w(LogTags.QUEUE, "Failed to open file for line counting: ${errorPtr.value?.localizedDescription}")</ID>
-    <ID>MaxLineLength:AppendOnlyQueue.kt$AppendOnlyQueue$Logger.w(LogTags.QUEUE, "Queue corruption detected during dequeue. Truncating at offset $corruptionOffset...")</ID>
-    <ID>MaxLineLength:AppendOnlyQueue.kt$AppendOnlyQueue$fileManager.createDirectoryAtPath(path, withIntermediateDirectories = true, attributes = attributes, error = errorPtr.ptr)</ID>
-    <ID>MaxLineLength:AppendOnlyQueue.kt$AppendOnlyQueue$fileManager.createDirectoryAtPath(path, withIntermediateDirectories = true, attributes = null, error = errorPtr.ptr)</ID>
-    <ID>MaxLineLength:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Failed to replace queue file atomically: ${error?.localizedDescription}")</ID>
-    <ID>MaxLineLength:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Failed to replace queue file: ${error?.localizedDescription}")</ID>
-    <ID>MaxLineLength:AppendOnlyQueue.kt$AppendOnlyQueue$val attributes = mapOf&lt;Any?, Any?&gt;(NSFileProtectionKey to NSFileProtectionCompleteUntilFirstUserAuthentication)</ID>
-    <ID>MaxLineLength:AppendOnlyQueue.kt$AppendOnlyQueue$val compactedPath = compactedQueueURL.path ?: throw IllegalStateException("Compacted file path is null")</ID>
-    <ID>MaxLineLength:AppendOnlyQueue.kt$AppendOnlyQueue$val fallbackOk = fileManager.createDirectoryAtPath(path, withIntermediateDirectories = true, attributes = null, error = null)</ID>
-    <ID>MaxLineLength:AppendOnlyQueue.kt$AppendOnlyQueue$val success = fileManager.moveItemAtPath(compactedPath, toPath = queuePath, error = errorPtr.ptr)</ID>
     <ID>MaxLineLength:BaseKmpWorker.kt$BaseKmpWorker$"$workerLogTag mergeOutputFromPreviousStep=true but previous step produced no output — using original input"</ID>
     <ID>MaxLineLength:BaseKmpWorker.kt$BaseKmpWorker$"$workerLogTag retry cap reached for $workerClassName (cap=$cap, attempt=$runAttemptCount). Marking as permanent failure."</ID>
     <ID>MaxLineLength:BaseKmpWorker.kt$BaseKmpWorker$"(${encoded.encodeToByteArray().size} bytes &gt; ${NativeTaskScheduler.OVERFLOW_THRESHOLD_BYTES}). "</ID>
@@ -150,7 +134,6 @@
     <ID>MaxLineLength:StorageMigration.kt$StorageMigration$"Migration completed: $queueItemsMigrated queue items, ${result.chainsMigrated} chain definitions, ${result.metadataMigrated} metadata items"</ID>
     <ID>MaxLineLength:StorageMigration.kt$StorageMigration$Logger.w(LogTags.SCHEDULER, "Queue size mismatch after migration: expected ${queue.size}, got $queueSize")</ID>
     <ID>NestedBlockDepth:AlarmBootReceiver.kt$AlarmBootReceiver$final override fun onReceive(context: Context, intent: Intent)</ID>
-    <ID>NestedBlockDepth:AppendOnlyQueue.kt$AppendOnlyQueue$private fun readSingleLine(fileHandle: NSFileHandle): String?</ID>
     <ID>NestedBlockDepth:BaseKmpWorker.kt$BaseKmpWorker$protected suspend fun doWorkInternal(): Result</ID>
     <ID>NestedBlockDepth:DynamicTaskDispatcher.kt$DynamicTaskDispatcher$suspend fun executePendingTasks( scheduler: BackgroundTaskScheduler, budgetMs: Long = DEFAULT_BUDGET_MS ): Int</ID>
     <ID>NestedBlockDepth:IosBackgroundTaskHandler.kt$IosBackgroundTaskHandler$internal suspend fun handleOneTimeTaskResult( taskId: String, meta: TaskMeta, result: WorkerResult, scheduler: NativeTaskScheduler, isConstraintDeferral: Boolean = false )</ID>
@@ -164,17 +147,12 @@
     <ID>SwallowedException:AlarmStore.kt$AlarmStore$e: Exception</ID>
     <ID>SwallowedException:AndroidEventStore.kt$AndroidEventStore$e: Exception</ID>
     <ID>SwallowedException:AndroidExecutionHistoryStore.kt$AndroidExecutionHistoryStore$e: Exception</ID>
-    <ID>SwallowedException:AppendOnlyQueue.kt$AppendOnlyQueue$e: Exception</ID>
     <ID>SwallowedException:BaseAlarmReceiver.kt$BaseAlarmReceiver$e: TimeoutCancellationException</ID>
     <ID>SwallowedException:IosLineReader.kt$e: Exception</ID>
     <ID>SwallowedException:IosWorkerDiagnostics.kt$e: Exception</ID>
     <ID>SwallowedException:NativeTaskScheduler.kt$NativeTaskScheduler$e: Exception</ID>
     <ID>SwallowedException:NativeTaskScheduler.kt$NativeTaskScheduler$e: IllegalArgumentException</ID>
     <ID>SwallowedException:SecurityValidator.kt$SecurityValidator$e: Exception</ID>
-    <ID>ThrowsCount:AppendOnlyQueue.kt$AppendOnlyQueue$private fun migrateFromTextToBinary()</ID>
-    <ID>ThrowsCount:AppendOnlyQueue.kt$AppendOnlyQueue$private fun readSingleRecordWithValidation(fileHandle: NSFileHandle): String?</ID>
-    <ID>ThrowsCount:AppendOnlyQueue.kt$AppendOnlyQueue$private fun streamCompactionToFile(srcUrl: NSURL, dstUrl: NSURL, headIndex: Int): Int</ID>
-    <ID>ThrowsCount:AppendOnlyQueue.kt$AppendOnlyQueue$private suspend fun compactQueue()</ID>
     <ID>ThrowsCount:FileCompressionWorker.ios.kt$@OptIn(ExperimentalForeignApi::class) private fun compressToPkZip( inputPath: String, outputPath: String, level: CompressionLevel, excludePatterns: List&lt;String&gt;? ): Long</ID>
     <ID>ThrowsCount:IosFileCoordinator.kt$IosFileCoordinator$internal fun &lt;T&gt; coordinateBlocking( url: NSURL, write: Boolean, timeoutMs: Long, block: (NSURL) -&gt; T ): T</ID>
     <ID>TooGenericExceptionCaught:AlarmBootReceiver.kt$AlarmBootReceiver$e: Exception</ID>
@@ -182,7 +160,6 @@
     <ID>TooGenericExceptionCaught:AlarmStore.kt$AlarmStore$e: Exception</ID>
     <ID>TooGenericExceptionCaught:AndroidEventStore.kt$AndroidEventStore$e: Exception</ID>
     <ID>TooGenericExceptionCaught:AndroidExecutionHistoryStore.kt$AndroidExecutionHistoryStore$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:AppendOnlyQueue.kt$AppendOnlyQueue$e: Exception</ID>
     <ID>TooGenericExceptionCaught:BackgroundDownloadStateStore.kt$BackgroundDownloadStateStore$e: Exception</ID>
     <ID>TooGenericExceptionCaught:BaseAlarmReceiver.kt$BaseAlarmReceiver$e: Exception</ID>
     <ID>TooGenericExceptionCaught:BaseKmpWorker.kt$BaseKmpWorker$e: Exception</ID>
@@ -210,13 +187,11 @@
     <ID>TooGenericExceptionCaught:NativeTaskScheduler.kt$NativeTaskScheduler$e: Exception</ID>
     <ID>TooGenericExceptionCaught:NativeTaskScheduler.kt$NativeTaskScheduler.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:OverflowFileRegistry.kt$OverflowFileRegistry$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:QueueIndex.kt$QueueIndex$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SecurityValidator.kt$SecurityValidator$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SingleTaskExecutor.kt$SingleTaskExecutor$e: Exception</ID>
     <ID>TooGenericExceptionCaught:StorageMigration.kt$StorageMigration$e: Exception</ID>
     <ID>TooGenericExceptionCaught:TaskEventManager.kt$TaskEventManager$busError: Exception</ID>
     <ID>TooGenericExceptionCaught:TaskEventManager.kt$TaskEventManager$e: Exception</ID>
-    <ID>TooManyFunctions:AppendOnlyQueue.kt$AppendOnlyQueue</ID>
     <ID>TooManyFunctions:BackgroundTaskScheduler.kt$BackgroundTaskScheduler</ID>
     <ID>TooManyFunctions:ChainExecutor.kt$ChainExecutor</ID>
     <ID>TooManyFunctions:ChainProgress.kt$ChainProgress</ID>
@@ -226,36 +201,13 @@
     <ID>TooManyFunctions:NativeTaskScheduler.kt$NativeTaskScheduler : BackgroundTaskScheduler</ID>
     <ID>TooManyFunctions:SecurityValidator.kt$SecurityValidator</ID>
     <ID>UnusedParameter:NativeTaskScheduler.kt$NativeTaskScheduler$constraints: Constraints</ID>
-    <ID>UnusedPrivateMember:AppendOnlyQueue.kt$AppendOnlyQueue$private fun getQueueSizeInternal(): Int</ID>
     <ID>UnusedPrivateMember:IosEventStore.kt$private fun NSURL.safeAppend(component: String): NSURL</ID>
-    <ID>UnusedPrivateProperty:AppendOnlyQueue.kt$AppendOnlyQueue$// Maximum queue size to prevent unbounded growth private val MAX_QUEUE_SIZE = 10_000</ID>
-    <ID>UnusedPrivateProperty:AppendOnlyQueue.kt$AppendOnlyQueue$private val formatMutex = Mutex()</ID>
-    <ID>UnusedPrivateProperty:AppendOnlyQueue.kt$AppendOnlyQueue.Companion$private const val HEAD_POINTER_FILENAME = "head_pointer.txt"</ID>
-    <ID>UnusedPrivateProperty:AppendOnlyQueue.kt$AppendOnlyQueue.Companion$private const val QUEUE_FILENAME = "queue.jsonl"</ID>
     <ID>UnusedPrivateProperty:ChainExecutor.kt$ChainExecutor$iteration</ID>
     <ID>UnusedPrivateProperty:FileCompressionWorker.ios.kt$val compressedStart = localHeaderSize</ID>
     <ID>UnusedPrivateProperty:IosFileStorage.kt$IosFileStorage$// Protects coordinated tasksQueue operations private val tasksQueueMutex = Mutex()</ID>
     <ID>UnusedPrivateProperty:IosFileStorage.kt$IosFileStorage.Companion$private const val QUEUE_FILE_NAME = "queue.jsonl"</ID>
     <ID>UnusedPrivateProperty:IosLiveActivityBridge.ios.kt$IosLiveActivityBridge$private val TAG = "IosLiveActivityBridge"</ID>
     <ID>UseCheckOrError:AndroidEventStore.kt$AndroidEventStore$throw IllegalStateException("Failed to rename temp file to events file")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException( "Failed to create binary queue file: ${writeErrorPtr.value?.localizedDescription}" )</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException( "Failed to open legacy queue for reading: ${readErrorPtr.value?.localizedDescription}" )</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException( "Streaming compaction: cannot open dst for write: ${errorPtr.value?.localizedDescription}" )</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException( "Streaming compaction: cannot open src for read: ${errorPtr.value?.localizedDescription}" )</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("AppendOnlyQueue: failed to create directory: $path")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Compacted file path is null")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Compaction dst path is null")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Failed to open file for writing: ${errorPtr.value?.localizedDescription}")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Failed to open queue file: ${errorPtr.value?.localizedDescription}")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Failed to rename queue file: ${errorPtr.value?.localizedDescription}")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Failed to replace queue file atomically: ${error?.localizedDescription}")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Failed to replace queue file: ${error?.localizedDescription}")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Failed to write head pointer: ${errorPtr.value?.localizedDescription}")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("File path is null")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Head pointer path is null")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Queue file path is null")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$AppendOnlyQueue$throw IllegalStateException("Queue path is null")</ID>
-    <ID>UseCheckOrError:AppendOnlyQueue.kt$throw IllegalStateException("Failed to construct URL: base='$path' component='$component'")</ID>
     <ID>UseCheckOrError:ChainExecutor.kt$ChainExecutor$throw IllegalStateException("ChainExecutor is closed and cannot be used")</ID>
     <ID>UseCheckOrError:IosEventStore.kt$IosEventStore$throw IllegalStateException("Could not locate Application Support directory")</ID>
     <ID>UseCheckOrError:IosEventStore.kt$IosEventStore$throw IllegalStateException("Failed to construct events directory URL")</ID>
@@ -276,14 +228,8 @@
     <ID>UseCheckOrError:KmpWorkManager.android.kt$KmpWorkManagerAndroid$throw IllegalStateException("KmpWorkManager already initialized")</ID>
     <ID>UseCheckOrError:NativeTaskScheduler.kt$NativeTaskScheduler$throw IllegalStateException("KmpWorkManager: storage migration timed out after 5s. Chain not enqueued.")</ID>
     <ID>UseRequire:NativeTaskScheduler.kt$NativeTaskScheduler$throw IllegalArgumentException("Periodic task input too large (&gt; 8KB). WorkManager reuses Data, so disk spill is unsafe.")</ID>
-    <ID>VariableNaming:AppendOnlyQueue.kt$AppendOnlyQueue$// File-size-based compaction trigger (v2.5 — QA review action item). // // The ratio-based trigger above breaks down in two scenarios: // 1. Enqueue-heavy: 5 000 items enqueued, only 50 dequeued — ratio is 1 %, no compact, // file keeps growing. Reviewer flagged this as a real production risk (long-running // sync apps). // 2. Bursty: 200 items dequeued (compaction fires, head reset to 0), then another // 9 000 items enqueued without dequeue — file is 5+ MB even though head=0. // // The file-size trigger fires when the queue file exceeds 5 MB AND any item has been // processed (so there's actually slack to reclaim). Compaction itself only removes // processed items, so this is a no-op when head=0; the value is in lowering the ratio // threshold so we don't have to wait for 80 % to clear before reclaiming space. private val MAX_QUEUE_FILE_SIZE_BYTES: ULong = 5UL * 1024UL * 1024UL // 5 MB</ID>
-    <ID>VariableNaming:AppendOnlyQueue.kt$AppendOnlyQueue$// Maximum queue size to prevent unbounded growth private val MAX_QUEUE_SIZE = 10_000</ID>
-    <ID>VariableNaming:AppendOnlyQueue.kt$AppendOnlyQueue$// Ratio-based compaction trigger: fire when 80%+ items are processed AND there are // at least 100 processed items to reclaim. Good for steady-state dequeue workloads. private val COMPACTION_THRESHOLD = 0.8</ID>
-    <ID>VariableNaming:AppendOnlyQueue.kt$AppendOnlyQueue$private val FILE_SIZE_COMPACTION_RATIO = 0.2 // 20 % processed is enough when file is large</ID>
     <ID>VariableNaming:FileCompressionWorker.ios.kt$val CHUNK = 65536</ID>
     <ID>VariableNaming:IosLiveActivityBridge.ios.kt$IosLiveActivityBridge$private val TAG = "IosLiveActivityBridge"</ID>
-    <ID>WildcardImport:AppendOnlyQueue.kt$import kotlinx.cinterop.*</ID>
-    <ID>WildcardImport:AppendOnlyQueue.kt$import platform.Foundation.*</ID>
     <ID>WildcardImport:BaseKmpWorker.kt$import dev.brewkits.kmpworkmanager.background.domain.*</ID>
     <ID>WildcardImport:CRC32Platform.ios.kt$import kotlinx.cinterop.*</ID>
     <ID>WildcardImport:ChainExecutor.kt$import kotlinx.cinterop.*</ID>
@@ -311,8 +257,6 @@
     <ID>WildcardImport:NativeTaskScheduler.kt$import dev.brewkits.kmpworkmanager.background.domain.*</ID>
     <ID>WildcardImport:NativeTaskScheduler.kt$import kotlinx.cinterop.*</ID>
     <ID>WildcardImport:NativeTaskScheduler.kt$import platform.Foundation.*</ID>
-    <ID>WildcardImport:QueueIndex.kt$import kotlinx.cinterop.*</ID>
-    <ID>WildcardImport:QueueIndex.kt$import platform.Foundation.*</ID>
     <ID>WildcardImport:SingleTaskExecutor.kt$import dev.brewkits.kmpworkmanager.background.domain.*</ID>
     <ID>WildcardImport:SingleTaskExecutor.kt$import kotlinx.coroutines.*</ID>
   </CurrentIssues>

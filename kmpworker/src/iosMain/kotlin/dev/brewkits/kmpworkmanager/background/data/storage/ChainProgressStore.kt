@@ -524,4 +524,10 @@ internal class ChainProgressStore(
         io.deleteFile(progressFile)
         Logger.d(LogTags.CHAIN, "Deleted chain progress $chainId (buffer + disk)")
     }
+
+    /** True with [loadChainProgress] returning `null` means that the file cannot be read right now. */
+    fun hasFile(chainId: String): Boolean {
+        val path = chainsDir().safeAppend("${chainId.encodeAsPathComponent()}_progress.json").path
+        return path != null && io.fileManager.fileExistsAtPath(path)
+    }
 }

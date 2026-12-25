@@ -108,7 +108,7 @@ Measured with real network operations:
 
 **Upload Speed:** ~35-38 Mbps (network limited)
 
-**File Size Limit:** 100MB (enforced since v2.3.1)
+**File Size Limit:** 10MB. The larger uploads above were measured before there was a limit.
 
 #### FileCompressionWorker
 
@@ -258,10 +258,10 @@ Conservative timeout strategy:
 | Resource | Android | iOS | Notes |
 |----------|---------|-----|-------|
 | Concurrent tasks | 200 | N/A | WorkManager limit |
-| Queue size | 1000+ | 10000+ | v2.3.1+ O(1) memory |
+| Queue size | 1000+ | 1000 chains | More are refused |
 | Chain length | 50 | 50 | Practical limit |
-| Input data size | 10KB | 10KB | WorkManager limit |
-| File upload size | 100MB | 100MB | v2.3.1+ limit |
+| Input data size | larger input goes to a file | 10MB per chain | |
+| File upload size | 10MB | 10MB | |
 
 ### Load Testing Results
 
@@ -281,14 +281,9 @@ Conservative timeout strategy:
 
 1. **Batch Operations:**
    ```kotlin
-   // Good: Single chain with parallel tasks
+   // One chain with parallel tasks instead of three single tasks
    scheduler.beginWith(listOf(task1, task2, task3))
        .enqueue()
-
-   // Bad: Individual task calls
-   scheduler.enqueue(task1)
-   scheduler.enqueue(task2)
-   scheduler.enqueue(task3)
    ```
 
 2. **Use Appropriate Task Type:**
@@ -306,28 +301,15 @@ Conservative timeout strategy:
    val input = """{"url":"https://api.com"}""" // Good
    ```
 
-4. **Clean Up Completed Tasks:**
-   ```kotlin
-   // Cancel old tasks
-   scheduler.cancel(oldTaskId)
-   ```
-
-5. **Use Public APIs:**
-   ```kotlin
-   // SSRF validation is fast for public URLs
-   url = "https://api.example.com" // <0.1ms validation
-   ```
-
 ### Memory Optimization
 
 - Use streaming for large files (>10MB)
-- Limit queue size (<1000 tasks recommended)
-- Clear completed chains regularly
+- Keep the queue short: 1000 chains is the maximum on iOS
 - Use pagination for large datasets
 
 ### Battery Optimization
 
-- Schedule periodic tasks at intervals >15 minutes
+- Schedule periodic tasks as rarely as possible
 - Use constraints to run only when charging (optional)
 - Batch network operations
 - Avoid excessive task rescheduling
@@ -355,29 +337,6 @@ Conservative timeout strategy:
 - Median values reported (not mean)
 - Outliers removed (±2 standard deviations)
 - Confidence interval: 95%
-
----
-
-## Performance Regression Tests
-
-Automated performance tests run on CI:
-
-```bash
-# Android
-./gradlew :kmpworker:connectedAndroidTest \
-  --tests "*PerformanceTest*"
-
-# iOS
-xcodebuild test -scheme KMPWorkManager \
-  -destination 'platform=iOS Simulator,name=iPhone 14' \
-  -only-testing:KMPWorkManagerTests/PerformanceTests
-```
-
-**Alerts triggered if:**
-- Task enqueue >20ms (Android) or >40ms (iOS)
-- Worker overhead >10ms
-- Memory usage >10MB for library
-- SSRF validation >1ms
 
 ---
 

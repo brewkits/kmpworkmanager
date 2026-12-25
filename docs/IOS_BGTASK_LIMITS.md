@@ -28,7 +28,7 @@ Scheduler Daemon), an on-device system service whose inputs are:
 - Low Power Mode — drops **all** BGTask requests, no fallback.
 - Thermal state — `ProcessInfo.processInfo.thermalState >= .serious` drops
   BGTasks.
-- Cellular vs Wi-Fi for `BGProcessingTaskRequest.requiresNetworkConnectivity`.
+- Whether there is a network, for `BGProcessingTaskRequest.requiresNetworkConnectivity`.
 - Whether the user has Background App Refresh enabled (Settings → General →
   Background App Refresh) — globally and per-app.
 
@@ -111,7 +111,7 @@ When the budget runs out:
 
 ### Design rules
 
-1. **Each step in a chain MUST finish in ≤ 5 seconds.**
+1. **Keep each step of a chain short, 5 seconds or so.** The library stops it after 20.
    Long-running work should be split into many granular steps; the
    `ChainExecutor` checkpoints after every step, so a kill mid-chain resumes
    from the last completed step.
@@ -120,9 +120,8 @@ When the budget runs out:
 3. **Use `BGProcessingTaskRequest` (not `BGAppRefreshTaskRequest`)** for any
    workload over 10 s. The processing-task budget is much larger and the
    API accepts `requiresExternalPower = true` to prefer charging time.
-4. **Implement `expirationHandler` for every task you submit** — even if it
-   just calls `chainExecutor.cancelAndPersist()`. Without it the OS gives you
-   a hard SIGKILL with no cleanup.
+4. **Let `IosBackgroundTaskHandler` handle the BGTask.** It sets the `expirationHandler`. If you write a
+   handler of your own, set it yourself: without it the OS gives you a hard SIGKILL with no cleanup.
 
 ### Library guarantees
 
@@ -132,10 +131,8 @@ When the budget runs out:
   last completed step, not from scratch.
 - ✅ Wires `task.expirationHandler` to cancel the chain coroutine + flush
   progress to disk (best-effort within the ~hundreds-of-ms window).
-- ✅ Emits `withTimeout` around `doAlarmWork` on Android with a default 8 s
-  budget; on iOS each step in `ChainExecutor` is bounded.
-- ❌ Cannot prevent `0x8badf00d` if your step itself blocks > 5 s. Split the
-  step.
+- ✅ Limits each task to 20 s in a chain and 25 s otherwise.
+- ❌ Cannot stop a step that blocks its thread instead of suspending.
 
 ### Diagnosing `0x8badf00d`
 
@@ -210,70 +207,16 @@ When iOS wakes your app for a BGTask:
 
 `KmpWorkManager` on iOS:
 
-- ✅ Koin module registration is small (one module, ~5 ms on iPhone 11). The
-  library itself does not bloat your cold-start.
-- ✅ `KmpWorkManager.initialize()` is idempotent and safe to call inside the
-  BGTask handler if you want to defer it past `didFinishLaunching`.
+- ✅ Has no DI framework, and creates its parts when they are first used.
+- ✅ `KmpWorkManager.initialize()` can be called more than once; later calls are ignored.
 - ❌ Cannot speed up your host app's DI graph. Audit your own bootstrap path.
 
 ---
 
-## 4. ZIP codec absence (Kotlin/Native limitation)
+## 4. ZIP codec absence (solved)
 
-### What's actually happening
-
-Kotlin/Native does not ship a ZIP codec. The JVM has `java.util.zip`,
-Kotlin/Native does not. `FileCompressionWorker.ios.kt` historically worked
-around this by **silently copying the file uncompressed** — the worker
-returned `Success`, the host app shipped an 80 MB "compressed" RAW upload to
-the server, no one noticed until the bill arrived.
-
-### Current behaviour (v2.5)
-
-`FileCompressionConfig.allowIosUncompressedFallback`:
-
-- `false` (default) — `FileCompressionWorker.ios` returns `WorkerResult.Failure`
-  with an actionable message. The app must handle the failure explicitly.
-- `true` — opt-in copy fallback (the pre-v2.5 behaviour, but now explicit).
-
-This is a correctness-vs-convenience trade-off; the default favours
-correctness.
-
-### Future direction (v2.6+)
-
-The Apple SDK exposes ZIP via:
-
-- `Compression` framework (`compression_encode_buffer` / `compression_decode_buffer`)
-  — fast, in-memory, but block-based; not a streaming ZIP format. Good for
-  per-file LZMA/Brotli compression inside a tarball, not a ZIP archive.
-- `Foundation`'s undocumented `_NSZipArchive` — private API, App Store
-  rejection risk.
-- Third-party Swift packages (ZIPFoundation, SSZipArchive) — usable but
-  require adding a Swift dependency to the iOS host and exposing it via
-  Kotlin/Native cinterop.
-
-The plan documented in `ROADMAP.md` v2.6 is **cinterop to `libz` (zlib)**
-which is part of the iOS SDK at `/usr/lib/libz.dylib`, plus a small Kotlin
-wrapper that emits ZIP file format (local file headers + central directory +
-end-of-central-directory record). zlib's `deflate` handles the compressed
-payload; the ZIP container is ~150 lines of byte-pushing code.
-
-Until this lands, **camera apps that need real compression on iOS** should:
-
-1. Set `allowIosUncompressedFallback = false` (the default).
-2. Handle the failure by either:
-   - Implementing compression in Swift host code (using ZIPFoundation in
-     your app), and invoking the KMP chain only for the upload step, OR
-   - Skipping compression on iOS and uploading uncompressed (often
-     acceptable for already-compressed media like H.264 video / JPEG).
-
-### Library guarantees
-
-`KmpWorkManager` on iOS:
-
-- ✅ `FileCompressionWorker.ios` fails fast by default — no silent corruption.
-- ⏳ Real ZIP via zlib cinterop tracked in v2.6 roadmap.
-- ❌ Cannot use `java.util.zip` on iOS. K/N has no JVM stdlib.
+Kotlin/Native has no ZIP codec. Since v3.2.0, `FileCompressionWorker` uses the system's zlib on iOS and writes real
+ZIP archives, so there is nothing to do.
 
 ---
 
@@ -289,8 +232,8 @@ The closest iOS offers are:
 
 `NativeTaskScheduler.checkAndExecuteMissedExactAlarms()` is the library's
 "catch-up" pattern: when the user opens the app via `applicationDidBecomeActive`,
-the library scans persisted exact-alarm metadata and runs any that should have
-fired by now. If the user never opens the app, **the task waits indefinitely**.
+the library scans persisted exact-alarm metadata and hands those that should have
+fired by now to your code, see [Exact Alarms on iOS](iOS-EXACT-ALARM-GUIDE.md#run-the-worker-later). If the user never opens the app, **the task waits indefinitely**.
 
 ### DO NOT use exact alarms on iOS for
 
@@ -317,8 +260,8 @@ fired by now. If the user never opens the app, **the task waits indefinitely**.
 
 - ✅ Persists exact-alarm metadata so `checkAndExecuteMissedExactAlarms()` can
   catch up on next launch.
-- ✅ Tries opportunistic `BGTaskScheduler` paths in parallel so a lucky wake
-  may fire the alarm without a foreground visit.
+- ✅ With `ATTEMPT_BACKGROUND_RUN`, asks `BGTaskScheduler` as well, so a lucky wake
+  may run the worker without a foreground visit.
 - ❌ Cannot wake the app at an exact time without a user-initiated action or
   silent push. **Nothing on iOS can.**
 
@@ -357,7 +300,7 @@ for the full reasoning.
 Declare a dedicated static ID for lightweight, network-bound work instead of
 relying on the dynamic-task path — that's the only way to get an actual
 `BGAppRefreshTaskRequest` today. See
-[docs/ios-dynamic-task-scheduling.md § 5](ios-dynamic-task-scheduling.md#5-known-trade-off-master-dispatcher-ignores-per-task-constraints)
+[docs/ios-dynamic-task-scheduling.md § 5](ios-dynamic-task-scheduling.md#5-known-trade-off-one-request-for-all-dynamic-tasks)
 for the full explanation and the tracked follow-up
 ([#79](https://github.com/brewkits/kmpworkmanager/issues/79)).
 
@@ -461,7 +404,6 @@ tested without the OS in the loop.
 | Opportunistic scheduling | OS decides, not us | No | Don't use BGTask for alarms / realtime; use `UNUserNotification` / silent push |
 | Time budget | ~30 s App Refresh, few min Processing | Partial (checkpointing, expirationHandler) | Granular steps ≤ 5 s; prefer `BGProcessingTaskRequest` |
 | Headless DI cold-start | ~10 s before budget starts ticking | No | Lazy-init non-BGTask deps; measure cold-start on real devices |
-| No ZIP codec | K/N stdlib gap | Yes (fail-fast default) | Use Swift host for compression, or wait for v2.6 zlib cinterop |
 | Exact alarms need user action | iOS has no "wake at time T and run code" primitive | Partial (catch-up on app open) | Use `UNUserNotification` for user-visible alarms; server-side scheduler for SLA-critical timing |
 | Master dispatcher never becomes `BGAppRefreshTask` | Always `BGProcessingTaskRequest` — 25s per-task timeout leaves no margin under App Refresh's 30s ceiling | No (not safe with current batch executor; network flag alone is fixed) | Use a dedicated static `Info.plist` ID for light tasks |
 | No `BGTaskScheduler` on the Simulator | `submitTaskRequest` returns `BGTaskSchedulerErrorCodeUnavailable` (error 1) | Partial (falls back to `delay()`, logs a WARN) | Verify background execution on hardware; the simulator covers only the code either side of the scheduler |

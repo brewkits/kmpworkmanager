@@ -44,28 +44,31 @@ above the file-coordination layer are in-memory and process-local:
 - The dynamic queue's size counters (`AtomicInt`) — enforce `MAX_QUEUE_SIZE` only within one
   process; two processes each independently checking their own counter can jointly exceed it.
 - `BackgroundDownloadStateStore`'s in-memory cache (used by
-  [`IosBackgroundUrlSessionManager`](./IOS_BACKGROUND_URL_SESSION.md)) — separately, this store
-  is **not** wired to `appGroupIdentifier` at all; it always writes to the main app's private
-  Application Support directory regardless of this setting.
+  [`IosBackgroundUrlSessionManager`](./IOS_BACKGROUND_URL_SESSION.md)) — the store itself lives in
+  the container since v3.5.1, but only the process running the transfers may write it.
 - `IosEventStore`/`IosExecutionHistoryStore` — backing `TaskEventBus` replay and
-  `getExecutionHistory()` — are **also not** wired to `appGroupIdentifier`. Both always resolve
+  `getExecutionHistory()` — are **not** wired to `appGroupIdentifier`. Both always resolve
   their own `NSApplicationSupportDirectory` path, independent of the shared `IosFileStorage`
   described above. An extension cannot read execution history through this setting.
 
 **The supported shape is: exactly one process runs the scheduler (normally the main app);
-every other process sharing the App Group container is read-only.** An extension that wants to
-observe what's scheduled should construct its own `IosFileStorage(baseDirectory = <same
-container URL>)` directly and call the read-only `loadTaskMetadata` method — never `enqueue`,
-`cancel`, or anything that mutates the queue. Execution history is not readable this way (see
-above).
+every other process sharing the App Group container is read-only.** An extension reads through
+`IosSharedTaskReader` (v3.5.1+), which never writes, repairs or deletes anything. Execution
+history is not readable this way (see above).
 
-```kotlin
+```swift
 // Inside a Widget/Share Extension target — NOT KmpWorkManager.initialize()
-val containerURL = NSFileManager.defaultManager
-    .containerURLForSecurityApplicationGroupIdentifier("group.com.example.myapp")
-val readOnlyStorage = IosFileStorage(baseDirectory = containerURL)
-val metadata = readOnlyStorage.loadTaskMetadata("some-task-id", periodic = false)
+let reader = IosSharedTaskReader.companion.open(appGroupIdentifier: "group.com.example.myapp")
+let tasks = reader?.scheduledTasks() ?? []          // single tasks, not chains
+let transfers = reader?.pendingTransfers() ?? []    // background URLSession up/downloads
 ```
+
+`open` returns `nil` when the target lacks the App Group entitlement.
+
+> **Replace `IosFileStorage(baseDirectory = …)` in extensions.** Earlier versions of this page
+> recommended it. It is not read-only: creating one starts the library's maintenance, which
+> deletes old files, and loading a corrupt file deletes that file. Its
+> constructor is deprecated since v3.5.1 and leaves the public API in 4.0.
 
 ## Live cross-process sharing (Darwin notifications) — not yet built
 

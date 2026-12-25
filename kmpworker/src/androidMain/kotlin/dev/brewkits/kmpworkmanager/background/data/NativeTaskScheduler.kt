@@ -7,25 +7,28 @@ import android.content.Intent
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequest
+import androidx.work.Operation
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkRequest
 import dev.brewkits.kmpworkmanager.KmpWorkManagerRuntime
 import dev.brewkits.kmpworkmanager.background.domain.*
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import dev.brewkits.kmpworkmanager.utils.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
 
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
 import dev.brewkits.kmpworkmanager.utils.BackoffJitter
 
 /**
@@ -105,7 +108,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
          * step set [KEY_MERGE_PREVIOUS_OUTPUT] (that flag only tells [BaseKmpWorker] whether
          * to *read* the merged value). So the budget applies to all chain steps.
          *
-         * **Why the split is lopsided.** Input over budget spills losslessly to a `cacheDir`
+         * **Why the split is lopsided.** Input over budget spills losslessly to a
          * file; output over budget is dropped (see [BaseKmpWorker]'s `buildStepOutputData`
          * for why spilling output has no owner to clean it up). Output therefore gets the
          * larger share — the aim is to drop as little as possible. The 2 048 left over covers
@@ -114,15 +117,12 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
          */
         internal const val CHAIN_STEP_INPUT_BUDGET_BYTES = 2048
         internal const val CHAIN_STEP_OUTPUT_BUDGET_BYTES = 6144
-        private const val ZOMBIE_FILE_MAX_AGE_MS = 24 * 60 * 60 * 1000L // 24 hours
 
         /**
          * Hard ceiling on the `inputJson` an exact alarm's [AlarmStore.save] will persist.
          *
-         * Unlike the Intent-extra path (which spills anything over [OVERFLOW_THRESHOLD_BYTES]
-         * to a `cacheDir` file — see the overflow branch below), [AlarmStore] always writes
-         * the FULL `inputJson` string into `SharedPreferences` so the value survives a reboot
-         * even if `cacheDir` is cleared (see [AlarmStore]'s class doc). That design has no
+         * [AlarmStore] always writes the FULL `inputJson` string into `SharedPreferences` so the
+         * value survives a reboot (see [AlarmStore]'s class doc). That design has no
          * upper bound of its own — an unusually large `inputJson` would previously be written
          * as-is, growing the single `SharedPreferences` XML file every exact-alarm task
          * shares (bloating parse/write time for ALL of them, not just the large one). 200 KB
@@ -141,40 +141,12 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         }
 
         /**
-         * Scans `cacheDir` for overflow input-JSON files (`kmp_input_*.json`) older than
-         * [ZOMBIE_FILE_MAX_AGE_MS] and deletes them.
-         *
-         * Uses CoroutineScope with Dispatchers.IO to reuse system threads.
+         * Deletes overflow input files that no waiting work needs, once per process, on
+         * `Dispatchers.IO`. See [OverflowFileRegistry.deleteOrphans].
          */
         fun cleanupZombieInputFiles(context: Context) {
             if (cleanupStarted.getAndSet(true)) return
-            
-            val cacheDir = context.cacheDir
-            val cutoffMs = System.currentTimeMillis() - ZOMBIE_FILE_MAX_AGE_MS
-            
-            // Re-use I/O thread pool via Coroutines
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    val zombies = cacheDir.listFiles { file ->
-                        file.name.startsWith("kmp_input_") &&
-                            file.name.endsWith(".json") &&
-                            file.lastModified() < cutoffMs
-                    } ?: return@launch
-
-                    var deleted = 0
-                    var freed = 0L
-                    for (file in zombies) {
-                        freed += file.length()
-                        if (file.delete()) deleted++
-                    }
-
-                    if (deleted > 0) {
-                        Logger.i(LogTags.SCHEDULER, "Cleaned up $deleted zombie overflow file(s), freed ${freed / 1024}KB")
-                    }
-                } catch (e: Exception) {
-                    Logger.w(LogTags.SCHEDULER, "Zombie file cleanup failed: ${e.message}")
-                }
-            }
+            CoroutineScope(Dispatchers.IO).launch { OverflowFileRegistry.deleteOrphans(context) }
         }
     }
 
@@ -185,7 +157,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
      *
      * **Why this has to be asked BEFORE the request is built (v3.5.0).** Building a request
      * is not side-effect-free: for an `inputJson` over [OVERFLOW_THRESHOLD_BYTES],
-     * `buildWorkData` spills the payload to `cacheDir` and calls
+     * `buildWorkData` spills the payload to a file and calls
      * `OverflowFileRegistry.register`, which deletes whatever overflow file the id was
      * previously pointing at. Under `KEEP` that stale file belongs to the task WorkManager
      * is about to keep, so the kept task's payload was destroyed before it ever ran —
@@ -210,6 +182,31 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         false
     }
 
+    /** Not work that is running: that may be the worker which sets the alarm. */
+    private suspend fun cancelWaitingWork(id: String) {
+        val states = workManager.getWorkInfosForUniqueWork(id).await().map { it.state }
+        if (WorkInfo.State.RUNNING !in states && states.any { !it.isFinished }) {
+            workManager.cancelUniqueWork(id).result.await()
+            OverflowFileRegistry.consumeAndDelete(context, id)
+            OverflowFileRegistry.consumeAndDeleteForChain(context, id)
+        }
+    }
+
+    /** Waits until WorkManager has stored the work. Before that the app may end, or the disk may be full. */
+    @Suppress("TooGenericExceptionCaught") // Whatever the database throws.
+    private suspend fun Operation.isStored(id: String): Boolean = try {
+        result.await()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.e(LogTags.SCHEDULER, "WorkManager could not store '$id'", e)
+        false
+    }
+
+    private suspend fun Operation.toScheduleResult(id: String): ScheduleResult =
+        if (isStored(id)) ScheduleResult.ACCEPTED else ScheduleResult.REJECTED_OS_POLICY
+
     @OptIn(AndroidOnly::class)
     override suspend fun enqueue(
         id: String,
@@ -231,24 +228,14 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
             deadlineMs = deadlineMs
         )
 
-        // Exact alarms bypass WorkManager entirely (AlarmManager + AlarmReceiver), so the
-        // tag index and the inputData deadline stamp are both unavailable on that path.
-        // Warn instead of silently dropping — a caller who tagged a task expects
-        // cancelByTag() to reach it.
-        if (trigger is TaskTrigger.Exact && (tags.isNotEmpty() || deadlineMs != null)) {
-            Logger.w(
-                LogTags.SCHEDULER,
-                "Task '$id' uses TaskTrigger.Exact: tags and deadlineMs are NOT supported on the " +
-                    "exact-alarm path (it uses AlarmManager, not WorkManager). cancelByTag() will not " +
-                    "match this task — cancel it by id instead."
-            )
+        if (trigger is TaskTrigger.Exact && deadlineMs != null) {
+            Logger.w(LogTags.SCHEDULER, "Task '$id': deadlineMs has no effect on an exact alarm")
         }
 
-        // KEEP + already-pending ⇒ WorkManager would discard this request anyway. Return before
-        // building it, because building it has destructive side effects on the kept task's
-        // overflow file. TaskTrigger.Exact is excluded: it does not go through WorkManager and
-        // runs its own equivalent guard inside scheduleExactAlarm.
-        if (policy == ExistingPolicy.KEEP && trigger !is TaskTrigger.Exact && hasPendingUniqueWork(id)) {
+        // One id is one task, whether AlarmManager or WorkManager has it. With KEEP and a pending task return
+        // before building the request, because that has destructive side effects on the kept task's file.
+        val hasAlarm = AlarmStore.find(context, id)?.let { it.atEpochMillis > System.currentTimeMillis() } == true
+        if (policy == ExistingPolicy.KEEP && (hasAlarm || hasPendingUniqueWork(id))) {
             Logger.i(
                 LogTags.SCHEDULER,
                 "Task '$id' already pending and policy is KEEP — keeping the existing task, " +
@@ -256,9 +243,10 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
             )
             return ScheduleResult.ACCEPTED
         }
+        if (trigger is TaskTrigger.Exact) cancelWaitingWork(id) else if (hasAlarm) cancelAlarm(id)
 
         val result = when (trigger) {
-            is TaskTrigger.Exact -> scheduleExactAlarm(id, trigger, workerClassName, constraints, inputJson, policy)
+            is TaskTrigger.Exact -> scheduleExactAlarm(id, trigger, workerClassName, inputJson, tags)
             is TaskTrigger.Periodic -> schedulePeriodicWork(id, trigger, workerClassName, constraints, inputJson, policy, taskMeta)
             is TaskTrigger.ContentUri -> scheduleContentUriWork(id, trigger, workerClassName, constraints, inputJson, policy, taskMeta)
             is TaskTrigger.Windowed -> {
@@ -305,7 +293,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         return result
     }
 
-    private fun scheduleOneTimeWork(
+    private suspend fun scheduleOneTimeWork(
         id: String,
         trigger: TaskTrigger.OneTime,
         workerClassName: String,
@@ -338,11 +326,10 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
             return ScheduleResult.REJECTED_OS_POLICY
         }
 
-        workManager.enqueueUniqueWork(id, workManagerPolicy, workRequest)
-        return ScheduleResult.ACCEPTED
+        return workManager.enqueueUniqueWork(id, workManagerPolicy, workRequest).toScheduleResult(id)
     }
 
-    private fun schedulePeriodicWork(
+    private suspend fun schedulePeriodicWork(
         id: String,
         trigger: TaskTrigger.Periodic,
         workerClassName: String,
@@ -390,18 +377,16 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         // invalid Constraints/backoff combination should reject gracefully with
         // REJECTED_OS_POLICY, not throw out of this suspend enqueue() call.
         try {
-            val builder = PeriodicWorkRequestBuilder<KmpWorker>(
+            val workerClass = if (constraints.isHeavyTask) KmpHeavyWorker::class.java else KmpWorker::class.java
+            val builder = PeriodicWorkRequest.Builder(
+                workerClass,
                 intervalMs, TimeUnit.MILLISECONDS,
                 effectiveFlexMs, TimeUnit.MILLISECONDS
             )
                 .setInitialDelay(effectiveInitialDelayMs, TimeUnit.MILLISECONDS)
                 .setConstraints(wmConstraints)
                 .setInputData(workData)
-                .setBackoffCriteria(
-                    constraints.toWorkManagerBackoffPolicy(),
-                    jitteredBackoffDelayMs(constraints),
-                    TimeUnit.MILLISECONDS
-                )
+                .applyBackoff(constraints)
                 .addTag(TAG_KMP_TASK)
                 .addTag("type-periodic")
                 .addTag("id-$id")
@@ -422,8 +407,9 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
                 )
             }
 
-            workManager.enqueueUniquePeriodicWork(id, workManagerPolicy, builder.build())
-            return ScheduleResult.ACCEPTED
+            return enqueuePeriodic(id, workManagerPolicy, builder.build())
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IllegalArgumentException) {
             Logger.e(LogTags.SCHEDULER, "Rejecting periodic task '$id': ${e.message}", e)
             return ScheduleResult.REJECTED_OS_POLICY
@@ -433,8 +419,22 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         }
     }
 
+    private suspend fun enqueuePeriodic(
+        id: String,
+        policy: androidx.work.ExistingPeriodicWorkPolicy,
+        request: PeriodicWorkRequest
+    ): ScheduleResult {
+        val replace = androidx.work.ExistingPeriodicWorkPolicy.REPLACE
+        val isStored = workManager.enqueueUniquePeriodicWork(id, policy, request).isStored(id)
+        if (isStored || policy == replace) {
+            return if (isStored) ScheduleResult.ACCEPTED else ScheduleResult.REJECTED_OS_POLICY
+        }
+        // WorkManager refuses to UPDATE a one-time task to a periodic one.
+        return workManager.enqueueUniquePeriodicWork(id, replace, request).toScheduleResult(id)
+    }
+
     @OptIn(AndroidOnly::class)
-    private fun scheduleContentUriWork(
+    private suspend fun scheduleContentUriWork(
         id: String,
         trigger: TaskTrigger.ContentUri,
         workerClassName: String,
@@ -466,8 +466,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
             return ScheduleResult.REJECTED_OS_POLICY
         }
 
-        workManager.enqueueUniqueWork(id, workManagerPolicy, workRequest)
-        return ScheduleResult.ACCEPTED
+        return workManager.enqueueUniqueWork(id, workManagerPolicy, workRequest).toScheduleResult(id)
     }
 
     @OptIn(AndroidOnly::class)
@@ -475,26 +474,16 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         id: String,
         trigger: TaskTrigger.Exact,
         workerClassName: String,
-        constraints: Constraints,
         inputJson: String?,
-        policy: ExistingPolicy
+        tags: Set<String>
     ): ScheduleResult {
-        if (policy == ExistingPolicy.KEEP && AlarmStore.getFutureAlarms(context).any { it.id == id }) {
-            return ScheduleResult.ACCEPTED
-        }
-
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val canSchedule = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) alarmManager.canScheduleExactAlarms() else true
-
-        Logger.i(LogTags.ALARM, "Package: ${context.packageName}, canSchedule: $canSchedule")
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && !canSchedule) {
+        if (!ExactAlarms.canSchedule(context)) {
             Logger.e(LogTags.ALARM, "SCHEDULE_EXACT_ALARM permission not granted — rejecting exact alarm for '$id'")
             return ScheduleResult.REJECTED_OS_POLICY
         }
 
-        // AlarmStore.save() below always persists the FULL inputJson into SharedPreferences
-        // (unlike the Intent-extra path just below, which spills large payloads to a
-        // cacheDir file) — reject clearly-pathological sizes now rather than silently
+        // AlarmStore.save() below persists the FULL inputJson into SharedPreferences —
+        // reject clearly-pathological sizes now rather than silently
         // bloating the shared alarms.xml file every exact-alarm task reads/writes.
         if (inputJson != null && inputJson.encodeToByteArray().size > MAX_ALARM_PERSISTED_INPUT_JSON_BYTES) {
             Logger.e(
@@ -509,37 +498,19 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
 
         val receiverClass = getAlarmReceiverClass() ?: return ScheduleResult.REJECTED_OS_POLICY
 
-        val intent = Intent(context, receiverClass).apply {
-            putExtra(AlarmReceiver.EXTRA_TASK_ID, id)
-            putExtra(AlarmReceiver.EXTRA_WORKER_CLASS, workerClassName)
-            
-            if (inputJson != null) {
-                val bytes = inputJson.encodeToByteArray()
-                if (bytes.size <= OVERFLOW_THRESHOLD_BYTES) {
-                    putExtra(AlarmReceiver.EXTRA_INPUT_JSON, inputJson)
-                } else {
-                    val tempFile = java.io.File(context.cacheDir, "kmp_input_${java.util.UUID.randomUUID()}.json")
-                    try {
-                        tempFile.bufferedWriter().use { it.write(inputJson) }
-                        putExtra(AlarmReceiver.EXTRA_INPUT_JSON_FILE, tempFile.absolutePath)
-                        // Register so cancel(id) can find and delete this file. v2.5 QA fix —
-                        // previously the file was orphaned in cacheDir until the 24 h sweep ran.
-                        OverflowFileRegistry.register(context, id, tempFile.absolutePath)
-                    } catch (e: Exception) {
-                        return ScheduleResult.REJECTED_OS_POLICY
-                    }
-                }
-            }
-        }
+        val alarm = AlarmStore.AlarmMetadata(
+            id, trigger.atEpochMillis, workerClassName, inputJson, tags, receiverClass.name
+        )
+        return synchronized(ExactAlarms.lock) { replaceExactAlarm(alarm, receiverClass) }
+    }
 
+    private fun replaceExactAlarm(
+        alarm: AlarmStore.AlarmMetadata,
+        receiverClass: Class<out AlarmReceiver>
+    ): ScheduleResult {
         // Cancel any stale PendingIntent first (idempotency guard — handles divergence between
         // AlarmStore and AlarmManager state, e.g. after AlarmStore clear without AlarmManager cancel).
-        cancelAlarmManagerPendingIntent(id)
-
-        val pendingIntent = PendingIntent.getBroadcast(
-            context, taskIdToRequestCode(id), intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        cancelAlarmManagerPendingIntent(alarm.id)
 
         // Save BEFORE arming, on purpose: the alarm can fire the instant it is set, and
         // AlarmReceiver/AlarmBootReceiver need the metadata to already be there. The cost of
@@ -549,8 +520,8 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         // throw straight out of the public enqueue() — a caller that reasonably expects a
         // ScheduleResult got a crash, and AlarmStore was left claiming an alarm AlarmManager
         // never accepted. See armExactAlarm for the rollback and why it catches broadly.
-        AlarmStore.save(context, AlarmStore.AlarmMetadata(id, trigger.atEpochMillis, workerClassName, inputJson))
-        return armExactAlarm(alarmManager, id, trigger.atEpochMillis, pendingIntent)
+        AlarmStore.save(context, alarm)
+        return armExactAlarm(alarm, receiverClass)
     }
 
     /**
@@ -570,17 +541,15 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
      */
     @OptIn(AndroidOnly::class)
     private fun armExactAlarm(
-        alarmManager: AlarmManager,
-        id: String,
-        atEpochMillis: Long,
-        pendingIntent: PendingIntent
+        alarm: AlarmStore.AlarmMetadata,
+        receiverClass: Class<out AlarmReceiver>
     ): ScheduleResult = try {
-        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atEpochMillis, pendingIntent)
+        ExactAlarms.arm(context, alarm, receiverClass)
+        ExactAlarms.enableRestoring(context)
         ScheduleResult.ACCEPTED
     } catch (e: Exception) {
-        Logger.e(LogTags.ALARM, "AlarmManager refused exact alarm '$id' — rolling back stored metadata", e)
-        AlarmStore.remove(context, id)
-        cancelAlarmManagerPendingIntent(id)
+        Logger.e(LogTags.ALARM, "AlarmManager refused exact alarm '${alarm.id}' — rolling back stored metadata", e)
+        cancelAlarm(alarm.id)
         ScheduleResult.REJECTED_OS_POLICY
     }
 
@@ -612,11 +581,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         builder.setInitialDelay(initialDelayMs, TimeUnit.MILLISECONDS)
             .setConstraints(wmConstraints)
             .setInputData(workData)
-            .setBackoffCriteria(
-                constraints.toWorkManagerBackoffPolicy(),
-                jitteredBackoffDelayMs(constraints),
-                TimeUnit.MILLISECONDS
-            )
+            .applyBackoff(constraints)
             .addTag(TAG_KMP_TASK)
             .addTag("type-$taskType")
             .addTag("id-$id")
@@ -702,15 +667,11 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         return if (bytes.size <= spillThreshold) {
             builder.putString("inputJson", inputJson).build()
         } else {
-            val tempFile = java.io.File(context.cacheDir, "kmp_input_${java.util.UUID.randomUUID()}.json")
             try {
-                tempFile.bufferedWriter().use { it.write(inputJson) }
-                // Register so cancel(taskId) can find and delete this file. v2.5 QA fix —
-                // previously the file leaked until the 24 h sweep ran.
-                OverflowFileRegistry.register(context, taskId, tempFile.absolutePath)
-                builder.putString(KEY_INPUT_JSON_FILE, tempFile.absolutePath).build()
-            } catch (e: Exception) {
-                Logger.e(LogTags.SCHEDULER, "Failed to spill overflow JSON to cacheDir", e)
+                val path = OverflowFileRegistry.write(context, taskId, inputJson)
+                builder.putString(KEY_INPUT_JSON_FILE, path).build()
+            } catch (e: java.io.IOException) {
+                Logger.e(LogTags.SCHEDULER, "Failed to store the large input of '$taskId'", e)
                 throw IllegalArgumentException("JSON too large and failed to spill to disk", e)
             }
         }
@@ -771,35 +732,30 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
                                    else androidx.work.NetworkType.NOT_REQUIRED)
             .setRequiresCharging(constraints.requiresCharging)
         
-        // REQUIRE_BATTERY_NOT_LOW and ALLOW_LOW_BATTERY are direct opposites and nothing stops
-        // a caller putting both in the same Set. The old `forEach` + `when` applied whichever
-        // came last in iteration order, so the effective constraint depended on the Set
-        // implementation the caller happened to build — and flipped silently if they reordered
-        // the arguments. Resolve it explicitly instead, and say so in the log: the restrictive
-        // side wins, because deferring a task until the battery recovers is recoverable while
-        // draining a nearly-flat battery is not.
         val systemConstraints = constraints.systemConstraints
-        val requireBatteryNotLow = SystemConstraint.REQUIRE_BATTERY_NOT_LOW in systemConstraints
-        val allowLowBattery = SystemConstraint.ALLOW_LOW_BATTERY in systemConstraints
-        if (requireBatteryNotLow && allowLowBattery) {
-            Logger.w(
-                LogTags.SCHEDULER,
-                "Constraints list both REQUIRE_BATTERY_NOT_LOW and ALLOW_LOW_BATTERY — " +
-                    "honouring REQUIRE_BATTERY_NOT_LOW (the restrictive one). Drop one of them " +
-                    "to make the intent explicit."
-            )
-        }
-        if (requireBatteryNotLow) {
-            builder.setRequiresBatteryNotLow(true)
-        } else if (allowLowBattery) {
-            builder.setRequiresBatteryNotLow(false)
-        }
+        // ALLOW_LOW_BATTERY cancels REQUIRE_BATTERY_NOT_LOW out, as it does on iOS.
+        builder.setRequiresBatteryNotLow(
+            SystemConstraint.REQUIRE_BATTERY_NOT_LOW in systemConstraints &&
+                SystemConstraint.ALLOW_LOW_BATTERY !in systemConstraints
+        )
         if (SystemConstraint.DEVICE_IDLE in systemConstraints) builder.setRequiresDeviceIdle(true)
         if (SystemConstraint.ALLOW_LOW_STORAGE in systemConstraints) builder.setRequiresStorageNotLow(false)
         
         block?.invoke(builder)
         return builder.build()
     }
+
+    /** WorkManager refuses a request that has a backoff policy and waits for an idle device. */
+    private fun <B : WorkRequest.Builder<B, *>> B.applyBackoff(constraints: Constraints): B =
+        if (SystemConstraint.DEVICE_IDLE in constraints.systemConstraints) {
+            this
+        } else {
+            setBackoffCriteria(
+                constraints.toWorkManagerBackoffPolicy(),
+                jitteredBackoffDelayMs(constraints),
+                TimeUnit.MILLISECONDS
+            )
+        }
 
     /**
      * The configured backoff base, spread by [BackoffJitter] so installs that failed together
@@ -834,15 +790,11 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
 
     override fun cancel(id: String) {
         workManager.cancelUniqueWork(id)
-        AlarmStore.remove(context, id)
-        // Also cancel the actual PendingIntent from AlarmManager.
-        // AlarmStore.remove() only removes the SharedPreferences metadata — the alarm
-        // would still fire without this call.
-        cancelAlarmManagerPendingIntent(id)
-        // Free the overflow `cacheDir/kmp_input_*.json` file (if any) that was associated
+        cancelAlarm(id)
+        // Free the overflow `kmp_input_*.json` file (if any) that was associated
         // with this task. Pre-fix the file lingered until the 24 h sweep ran;
         // schedule-then-cancel-heavy workloads (e.g. user spamming draft saves) leaked
-        // megabytes into cacheDir. v2.5 QA fix.
+        // megabytes. v2.5 QA fix.
         OverflowFileRegistry.consumeAndDelete(context, id)
         // `id` may also be a chainId (cancel() serves both standalone tasks and chains —
         // both are enqueued as WorkManager unique work under this same id). Chain steps
@@ -861,6 +813,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
     override fun cancelByTag(tag: String) {
         Logger.i(LogTags.SCHEDULER, "Cancelling tasks by tag '$tag'")
         workManager.cancelAllWorkByTag("user-$tag")
+        AlarmStore.all(context).filter { tag in it.tags }.forEach { cancelAlarm(it.id) }
     }
 
     /**
@@ -872,6 +825,13 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
     override fun cancelByWorkerClass(workerClassName: String) {
         Logger.i(LogTags.SCHEDULER, "Cancelling tasks by worker class '$workerClassName'")
         workManager.cancelAllWorkByTag("worker-$workerClassName")
+        AlarmStore.all(context).filter { it.workerClassName == workerClassName }.forEach { cancelAlarm(it.id) }
+    }
+
+    /** From AlarmManager as well: it would still go off if it were only removed from the store. */
+    private fun cancelAlarm(id: String) = synchronized(ExactAlarms.lock) {
+        AlarmStore.remove(context, id)
+        cancelAlarmManagerPendingIntent(id)
     }
 
     /**
@@ -886,7 +846,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
                 putExtra(AlarmReceiver.EXTRA_TASK_ID, id)
             }
             val existingPi = PendingIntent.getBroadcast(
-                context, taskIdToRequestCode(id), intent,
+                context, PendingIntentCodes.forTaskId(id), intent,
                 PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
             )
             if (existingPi != null) {
@@ -902,6 +862,8 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
 
     override fun cancelAll() {
         workManager.cancelAllWorkByTag(TAG_KMP_TASK)
+        AlarmStore.all(context).forEach { cancelAlarm(it.id) }
+        OverflowFileRegistry.deleteAll(context)
     }
 
     override fun flushPendingProgress() {}
@@ -948,7 +910,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
                 }
             )
         }
-        continuation.enqueue()
+        check(continuation.enqueue().isStored(chainId)) { "WorkManager could not store chain '$chainId'" }
     }
 
     @OptIn(AndroidOnly::class)
@@ -994,20 +956,33 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
     }
 
     override fun observeTaskState(id: String): Flow<TaskState> =
-        workManager.getWorkInfosForUniqueWorkFlow(id).map { infos ->
-            if (infos.isEmpty()) return@map TaskState.Unknown
+        workManager.getWorkInfosForUniqueWorkFlow(id).combine(AlarmStore.observe(context, id)) { infos, alarm ->
             // ExistingPolicy.REPLACE can briefly leave WorkManager's own history holding
             // both the just-superseded (terminal) WorkInfo and the freshly-enqueued one
             // for the same unique name — prefer whichever entry is still active so a
             // REPLACE doesn't look like the old attempt's terminal state.
-            val info = infos.firstOrNull { !it.state.isFinished } ?: infos.last()
-            info.state.toTaskState()
-        }
+            val states = infos.map { it.state.toTaskState() } + listOfNotNull(alarm?.toTaskState())
+            if (states.isEmpty()) TaskState.Unknown else states.overall()
+        }.distinctUntilChanged()
+
+    /** An alarm leaves [AlarmStore] when its work is done. */
+    private fun AlarmStore.AlarmMetadata.toTaskState(): TaskState =
+        if (atEpochMillis > System.currentTimeMillis()) TaskState.Enqueued else TaskState.Running
+
+    /**
+     * The state of all steps of a chain together: whatever still goes on, else what went wrong. The order
+     * in which WorkManager lists them means nothing.
+     */
+    private fun List<TaskState>.overall(): TaskState =
+        minBy { overallOrder.indexOf(it.kind).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
+
+    private val overallOrder = listOf(
+        TaskState.Kind.RUNNING, TaskState.Kind.ENQUEUED,
+        TaskState.Kind.FAILED, TaskState.Kind.CANCELLED, TaskState.Kind.SUCCEEDED
+    )
 
     internal fun WorkInfo.State.toTaskState(): TaskState = when (this) {
-        // BLOCKED means "waiting on a WorkManager-level dependency" — this library never
-        // creates such dependencies itself (chains are custom-executed, not WorkManager
-        // work chains), but map it to Enqueued defensively rather than falling through.
+        // BLOCKED: a chain step whose predecessor is not finished.
         WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> TaskState.Enqueued
         WorkInfo.State.RUNNING -> TaskState.Running
         WorkInfo.State.SUCCEEDED -> TaskState.Succeeded()
@@ -1038,7 +1013,13 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
                 ?: return@groupBy ""
         }.filterKeys { it.isNotEmpty() }
 
-        return byId.mapNotNull { (id, group) ->
+        val alarms = AlarmStore.all(context).filter { alarm ->
+            (tags.isEmpty() || alarm.tags.any { it in tags }) &&
+                (workerClassNames.isEmpty() || alarm.workerClassName in workerClassNames) &&
+                (states.isEmpty() || alarm.toTaskState().kind in states)
+        }.associate { it.id to QueriedTask(it.id, it.toTaskState()) }
+
+        val work = byId.mapNotNull { (id, group) ->
             if (tags.isNotEmpty() && group.none { info -> tags.any { "user-$it" in info.tags } }) {
                 return@mapNotNull null
             }
@@ -1053,16 +1034,12 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
             // Running over Enqueued over whatever terminal state is last in the list —
             // mirroring observeTaskState's own "prefer active over stale terminal" handling
             // for the ExistingPolicy.REPLACE window.
-            val candidateStates = group.map { it.state.toTaskState() }
-            val state = candidateStates.firstOrNull { it.kind == TaskState.Kind.RUNNING }
-                ?: candidateStates.firstOrNull { it.kind == TaskState.Kind.ENQUEUED }
-                ?: candidateStates.last()
+            val state = group.map { it.state.toTaskState() }.overall()
 
             if (states.isNotEmpty() && state.kind !in states) return@mapNotNull null
 
             QueriedTask(id, state)
         }
+        return work.filterNot { it.id in alarms } + alarms.values
     }
-
-    private fun taskIdToRequestCode(id: String): Int = PendingIntentCodes.forTaskId(id)
 }

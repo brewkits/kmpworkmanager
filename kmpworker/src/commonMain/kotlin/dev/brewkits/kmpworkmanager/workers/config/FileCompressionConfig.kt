@@ -30,7 +30,8 @@ enum class CompressionLevel {
  * @property outputPath Absolute path for the output ZIP file
  * @property compressionLevel Compression level (low, medium, high) - default: medium
  * @property excludePatterns List of patterns to exclude (e.g., "*.tmp", ".DS_Store")
- * @property deleteOriginal Whether to delete original files after compression - default: false
+ * @property deleteOriginal Whether to delete the input once the archive is complete - default: false. For a
+ *   folder that is the whole folder, including files left out by [excludePatterns].
  * @property allowIosUncompressedFallback **Deprecated since v3.2.0.** iOS now produces a real
  *   PKZIP archive via native `platform.zlib` (system library). This flag is kept for backward
  *   source compatibility but is **ignored** — the worker always produces a valid ZIP regardless

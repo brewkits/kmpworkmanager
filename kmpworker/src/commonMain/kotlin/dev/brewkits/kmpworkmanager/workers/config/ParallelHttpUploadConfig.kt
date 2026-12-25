@@ -41,14 +41,20 @@ data class ParallelUploadFile(
  * @property fields Additional multipart form fields added to **every** request.
  * @property maxConcurrent Maximum simultaneous requests against the same host. 1..16,
  *   default 3. Higher counts saturate the connection pool and trigger backend rate-limits.
- * @property maxRetries How many times to retry a file that returns 5xx or fails with a
- *   network error. 0..5, default 1. 4xx responses are NOT retried (programming /
- *   authentication errors).
+ * @property maxRetries How many times to retry a file that returns 5xx, 408, 425 or 429, or fails
+ *   with a network error. 0..5, default 1. Other 4xx responses are NOT retried (programming /
+ *   authentication errors). If such a file still fails, the task is retried by the scheduler, and
+ *   then **all** files are sent again.
  * @property timeoutMs Per-file request timeout in ms. Default 5 minutes.
  * @property maxBytesPerSecond Optional cap on the AVERAGE **aggregate** upload rate across
  *   ALL concurrent files combined, in bytes per second — not per file. `null` (default)
  *   means unlimited. See [HttpDownloadConfig.maxBytesPerSecond] for the token-bucket
  *   rationale.
+ * @property hmacSigning Optional HMAC-SHA256 request signing — see [HmacSigningConfig]. The
+ *   body is streamed from disk and cannot be signed, so [HmacSigningConfig.signBody] must be
+ *   `false`; anything else is rejected here rather than silently signing an empty body.
+ * @property tokenRefresh Optional token refresh on `401` — see [TokenRefreshConfig]. The batch
+ *   shares one refresh.
  */
 @Serializable
 data class ParallelHttpUploadConfig(
@@ -59,9 +65,15 @@ data class ParallelHttpUploadConfig(
     val maxConcurrent: Int = 3,
     val maxRetries: Int = 1,
     val timeoutMs: Long = 300_000L,
-    val maxBytesPerSecond: Long? = null
+    val maxBytesPerSecond: Long? = null,
+    val hmacSigning: HmacSigningConfig? = null,
+    val tokenRefresh: TokenRefreshConfig? = null
 ) {
     init {
+        require(hmacSigning?.signBody != true) {
+            "hmacSigning.signBody must be false for uploads: the multipart body is streamed " +
+                "from disk and is not available to sign"
+        }
         require(url.startsWith("http://") || url.startsWith("https://")) {
             "URL must start with http:// or https://"
         }

@@ -1,6 +1,7 @@
 package dev.brewkits.kmpworkmanager.background.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.Transient
 
 /**
@@ -63,6 +64,14 @@ import kotlinx.serialization.Transient
  *   Kept separate from [retryCount] (which counts chain-level reschedules) so a long
  *   chain with a flaky step in the middle does not abandon as soon as the chain itself
  *   has been rescheduled a few times.
+ * @property isRunning An attempt is in progress, or was when the app was killed.
+ * @property isQuarantined The chain must not run any more, because a task that is not idempotent may
+ *   have run already.
+ * @property stepOutput What the last completed step returned, for the next one to merge.
+ * @property taskOutputs The same for each finished task of the step in progress.
+ * @property retryAtMs The chain must not run before this time.
+ * @property recheckAtMs When to wake up again for a chain that waits for a constraint. It may run
+ *   sooner if something else wakes the app.
  */
 @Serializable
 data class ChainProgress(
@@ -76,7 +85,22 @@ data class ChainProgress(
     val retryCount: Int = 0,
     val maxRetries: Int = DEFAULT_MAX_RETRIES,
     val crashAttemptCount: Int = 0,
-    val stepRetryCounts: Map<Int, Int> = emptyMap()
+    val stepRetryCounts: Map<Int, Int> = emptyMap(),
+    // LIFECYCLE: set when an attempt starts, cleared however it ends. Still set at the start of the next
+    //            attempt means that the app was killed. Not derived from crashAttemptCount, which versions
+    //            before 3.5.2 left above 0 after an orderly interruption too.
+    val isRunning: Boolean = false,
+    // LIFECYCLE: never cleared. Goes away with the file, when the chain is replaced or cancelled.
+    val isQuarantined: Boolean = false,
+    // LIFECYCLE: replaced when a step completes, also by null, so that a step gets the output of the one
+    //            right before it.
+    val stepOutput: JsonObject? = null,
+    // LIFECYCLE: per task of the current step. Emptied into stepOutput when the step completes.
+    val taskOutputs: Map<Int, JsonObject> = emptyMap(),
+    // LIFECYCLE: set when a retry has to wait, cleared when the next attempt starts.
+    val retryAtMs: Long? = null,
+    // LIFECYCLE: as retryAtMs, for a chain that waits for a constraint.
+    val recheckAtMs: Long? = null
 ) {
     companion object {
         /**

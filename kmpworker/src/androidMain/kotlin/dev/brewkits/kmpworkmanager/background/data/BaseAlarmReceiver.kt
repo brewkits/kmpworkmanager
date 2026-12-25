@@ -148,7 +148,7 @@ abstract class BaseAlarmReceiver : AlarmReceiver() {
                 // killed before doAlarmWork finished. Skipped on timeout so a hung task's
                 // metadata survives instead of vanishing with no trace.
                 if (completedDefinitively) {
-                    AlarmStore.remove(context, taskId)
+                    AlarmStore.removeFired(context, taskId)
                 }
                 onFinish()
                 // Tear down the scope so any straggler children (e.g. if doAlarmWork spawned

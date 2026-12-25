@@ -1,7 +1,7 @@
 # iOS Background URL Session integration (v2.5+)
 
 This guide explains how to wire `IosBackgroundDownloadWorker` into an iOS host app so
-downloads survive **full app termination** — not just suspension. The library cannot do
+downloads survive the system **terminating your app** — not just suspending it. The library cannot do
 this by itself because iOS only delivers relaunch events to the app's `AppDelegate`.
 
 ## Why a background URL session
@@ -14,9 +14,14 @@ on cellular.
 `URLSessionConfiguration.background(withIdentifier:)` is a separate iOS subsystem
 managed by a daemon that survives:
 - App suspension (locking the device, switching apps).
-- App force-quit (user swipes the app away in the switcher).
+- The system terminating your app, for example to free memory.
 - App crashes — the daemon is not in your process.
 - OS reboots, in some cases — the OS resumes the task after the user logs back in.
+
+It does **not** survive a force-quit. If the user swipes the app away in the switcher, iOS cancels
+its background transfers and does not relaunch it
+([Apple's documentation](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/background(withidentifier:))).
+Enqueue unfinished transfers again at the next launch.
 
 When the download finishes, iOS relaunches the app long enough to deliver completion
 events to a delegate. The library exposes
@@ -88,7 +93,7 @@ actually appears on disk:
 TaskEventBus.events
     .filter { it.taskName == "IosBackgroundDownloadWorker" }
     .collect { event ->
-        if (event.success) {
+        if (event.success) { // the server answered 2xx; before 3.5.1 any answer counted
             // event.message includes the resolved savePath
         } else {
             // Reschedule, surface to the user, etc.
@@ -136,14 +141,25 @@ Both `IosBackgroundDownloadConfig` and `IosBackgroundUploadConfig` accept a
 configures the underlying `NSURLSessionConfiguration` so a Share/Widget Extension in the
 same App Group can also observe or initiate transfers on that session.
 
-**This does not share the completion-tracking state.** `BackgroundDownloadStateStore` always
-writes its JSON file to the *main app's* Application Support directory
-(`<AppSupport>/dev.brewkits.kmpworkmanager/bg_url_session_state.json`) — it does not accept a
-custom `baseDirectory` and is unaffected by `KmpWorkManager.initialize(appGroupIdentifier = ...)`
-(see [`docs/IOS_APP_GROUP_STORAGE.md`](./IOS_APP_GROUP_STORAGE.md), which covers task/chain/
-progress storage only). An extension in the same App Group cannot read which transfers are
-pending or complete today — `sharedContainerIdentifier` only lets it *share the transport*
-(observe/initiate `NSURLSessionTask`s on the session), not the app's bookkeeping of them.
+**It does not share the library's record of those transfers.** That follows
+`KmpWorkManager.initialize(appGroupIdentifier = ...)` instead (v3.5.1+): with it set, the state
+file moves into the App Group container, including entries for transfers already in flight, and
+later launches find it there even before `initialize` runs. Without it, the file stays in the
+main app's Application Support directory. See
+[`docs/IOS_APP_GROUP_STORAGE.md`](./IOS_APP_GROUP_STORAGE.md).
+
+## TLS pinning (v3.5.1+)
+
+Pins set with `HttpClientProvider.configurePinning()` (from `kmpworkmanager-http`) also apply to
+background downloads and uploads. A pinned transfer whose server presents an unexpected key is
+cancelled and reported as a failure on `TaskEventBus`.
+
+Configure the pins on **every launch, before `handleBackgroundEvents`**. iOS can relaunch your
+app only to continue a transfer, and pins are not persisted. A transfer that was started while its
+host was pinned fails in that case instead of continuing unpinned; the log names the missing call.
+
+Without `kmpworkmanager-http`, implement `IosServerTrustGate` and assign it to
+`IosBackgroundUrlSessionManager.serverTrustGate`.
 
 ## Limits and gotchas
 
@@ -154,7 +170,7 @@ pending or complete today — `sharedContainerIdentifier` only lets it *share th
 | Per-task timeout | The library forwards `timeoutMs` to `NSURLRequest.setTimeoutInterval`. The system daemon may extend it on its own retry path; treat it as a lower bound. |
 | Foreground / background priority | When the app is foreground, the system runs the session at normal priority. When background, the daemon applies its own throttling. |
 | File destination | Completed downloads land at the configured `savePath` via `NSFileManager.moveItemAtURL`. Any pre-existing file is removed first. |
-| Authentication challenges | Currently the library does not implement `urlSession(_:task:didReceive:completionHandler:)` — clients that need Basic / Digest / TLS pinning must provide credentials in headers or extend `IosBackgroundUrlSessionManager`. |
+| Authentication challenges | TLS pins set with `HttpClientProvider.configurePinning()` apply (v3.5.1+) — see [TLS pinning](#tls-pinning-v351). Every other challenge gets the system's default handling, so Basic / Digest credentials still have to go in `headers`. |
 
 ## Operational checklist
 
@@ -173,8 +189,8 @@ pending or complete today — `sharedContainerIdentifier` only lets it *share th
 ## How cold-launch survival actually works (v2.5+)
 
 A common assumption is that the URL session manager keeps an in-memory map of
-`taskIdentifier → savePath`. **That assumption is wrong on iOS** — when the user
-swipes the app away and iOS later relaunches it to deliver a completion event, the
+`taskIdentifier → savePath`. **That assumption is wrong on iOS** — when iOS
+terminates the app and later relaunches it to deliver a completion event, the
 in-memory map is empty. Before v2.5.0 this exact bug caused completed downloads
 to be silently orphaned in `NSTemporaryDirectory`.
 
@@ -188,7 +204,7 @@ Time t=0    enqueueDownload() called
             ↓
             task.resume()                              ← daemon takes over
 
-Time t=N    User swipes the app away
+Time t=N    iOS terminates the app (e.g. to free memory)
             ↓
             App process dies; in-memory maps wiped
             ↓
@@ -224,6 +240,5 @@ crashing on missing state.
 
 ## Status
 
-`IosBackgroundDownloadWorker` is experimental in v2.5. The single-direction download
-path is covered; uploads via background URL session, authentication challenges, and
-SSL pinning are tracked under v2.6 in [ROADMAP.md](./ROADMAP.md).
+`IosBackgroundDownloadWorker` and `IosBackgroundUploadWorker` are experimental. Downloads, uploads
+and TLS pinning are covered; see [ROADMAP.md](./ROADMAP.md) for what is not.

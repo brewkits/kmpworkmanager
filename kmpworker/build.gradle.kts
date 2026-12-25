@@ -76,16 +76,18 @@ kotlin {
         }
 
         commonMain.dependencies {
+            // `api` is for libraries whose types are in the public API: Flow, JsonElement, FileSystem.
+            // Android apps could not compile against those without adding the library themselves.
             // Kotlinx Datetime for handling dates and times
             implementation(libs.kotlinx.datetime)
             // Kotlinx Serialization for JSON processing
-            implementation(libs.kotlinx.serialization.json)
+            api(libs.kotlinx.serialization.json)
             // Kotlinx Coroutines
-            implementation(libs.kotlinx.coroutines.core)
+            api(libs.kotlinx.coroutines.core)
             // Atomic operations (v2.3.7 fix)
             implementation(libs.kotlinx.atomicfu)
             // Okio for cross-platform file I/O (storage engine + FileCompressionWorker)
-            implementation(libs.okio)
+            api(libs.okio)
         }
 
         commonTest.dependencies {
@@ -210,11 +212,14 @@ tasks.withType<AbstractPublishToMaven>().configureEach {
     mustRunAfter(tasks.withType<Sign>())
 }
 
-// K/N test runner defaults to one worker per CPU core. Multiple workers emit test events
-// concurrently, triggering a ConcurrentModificationException in Gradle's non-thread-safe
-// TestOutputStore$Writer. SIMCTL_CHILD_ prefix passes the var into the simulator process.
 tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
-    environment("SIMCTL_CHILD_KOTLIN_TEST_WORKERS", "1")
+    // Gradle's store for test output is not thread-safe. NSLog writes to stderr while the test runner writes
+    // to stdout, and now and then the store was damaged: "Could not write XML test results", with all tests
+    // green. So NSLog must not write to stderr here. The log is still in Console.app and `simctl spawn log`.
+    environment("SIMCTL_CHILD_CFLOG_FORCE_DISABLE_STDERR", "1")
+
+    // The simulator to use, for CI. By default the Kotlin plugin takes one of the newest Xcode runtime.
+    providers.environmentVariable("IOS_SIMULATOR").orNull?.let { device.set(it) }
 
     // Opt-in gate for the stress tests (see iosTest/StressTests.kt). Same SIMCTL_CHILD_ trick
     // as above and for the same reason: without the prefix the variable stops at `xcrun simctl

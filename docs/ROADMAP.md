@@ -7,6 +7,63 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
 
 ---
 
+## v3.5.2 — reliability — 🚧 in review
+
+A review of the whole library, and fixes for what it found. The
+[release notes](./release-notes/v3.5.2-RELEASE-NOTES.md) have the list. Left open on purpose:
+
+- 💭 **`SCHEDULE_EXACT_ALARM` in the library's manifest** — every app gets it, whether it uses exact alarms or not.
+  Removing it breaks those that do, so it goes into 4.0.
+- 💭 **Alarms that came due while the device was off** are not made up for (Android).
+- 💭 **Limits of 10 MB for uploads and 50 MB for downloads** are fixed.
+- 💭 **`onChain…` telemetry on Android**, and a public `WorkerDiagnostics` on iOS.
+- 💭 **`Constraints.allowWhileIdle`, `qos` and `extras`, `ScheduleResult.THROTTLED`** — unused. Implement or remove in 4.0.
+
+---
+
+## v3.5.1 — remaining open items — 🚧 in review
+
+- ✅ **iOS TLS pinning for RSA keys** — 3.5.0 prepended a wrong SubjectPublicKeyInfo header for
+  RSA-2048 and had none for RSA-3072, so a correctly pinned host using either key refused every
+  connection. It failed closed: nothing was wrongly accepted. All supported key types are now
+  checked against openssl vectors (`TlsPinningSpkiTest`).
+- ✅ **iOS backup pins** — a pin now matches any certificate in the chain the system built, as on
+  Android, so pinning the intermediate CA works as the backup `CertificatePin` recommends.
+- ✅ **HMAC signing and token refresh on every HTTP worker** — `HttpDownloadWorker`,
+  `HttpUploadWorker`, `HttpSyncWorker`, `ParallelHttpDownloadWorker` and
+  `ParallelHttpUploadWorker` take `hmacSigning` / `tokenRefresh`, as `HttpRequestWorker` already
+  did. Each parallel-download chunk is signed on its own; the parallel workers refresh once for
+  all their requests. Upload bodies are streamed, so `signBody = true` is rejected there.
+- ✅ **TLS pinning for background `URLSession` transfers** — `configurePinning()` now covers them.
+  A transfer started with pins is rejected if the relaunched app has not configured any.
+- ✅ **Background-transfer state in the App Group container** — follows `appGroupIdentifier`, and
+  moves entries for transfers already in flight.
+- ✅ **`IosSharedTaskReader`** — read-only view of scheduled tasks and pending transfers for
+  widgets and extensions. Replaces the documented `IosFileStorage(baseDirectory = …)`, whose
+  constructor is now deprecated: it ran maintenance that deleted files in the shared container.
+- ✅ **Threat model and runbook** — [`THREAT_MODEL.md`](./THREAT_MODEL.md), [`SRE_RUNBOOK.md`](./SRE_RUNBOOK.md).
+- ✅ **`TaskQoSProfile`** — three ready-made `Constraints` + `TaskPriority` combinations.
+- ✅ **iOS wake churn while a constraint is unmet** — see "Follow-up uncovered by the above"
+  under v3.4.0.
+
+---
+
+## v3.5.0 — hardening — ✅ shipped (2026-09-10)
+
+- ✅ **`IosFileStorage` split, stages 0b–4** — chain progress, task metadata, chain
+  definitions, maintenance and the chain queue each live in their own store under
+  `background/data/storage/`. `IosFileStorage` remains as a public façade; removing it is
+  stage 5 and needs a major version. See the v2.6-deferred entry below.
+- ✅ **Opt-in TLS certificate pinning** — `HttpClientProvider.configurePinning()`, Android and
+  iOS, for the workers in `kmpworkmanager-http`. Background `URLSession` transfers followed in
+  3.5.1.
+- ✅ **Exact alarms appear in execution history** (Android) and **`kmpworker-testing`** is
+  published as its own artifact.
+
+Full list in [`CHANGELOG.md`](../CHANGELOG.md).
+
+---
+
 ## v3.4.0 — Jetpack WorkManager parity — ✅ shipped
 
 Four features native WorkManager users expect, implemented on **both** platforms:
@@ -238,9 +295,12 @@ the task after 5 wakes), but it does burn BGTask quota while it lasts.
   all-or-nothing across the whole shared Master Dispatcher request, so a charging-required task
   sharing a queue with a non-charging one still relies on the opt-in-gated app-level check and
   still churns while unmet.
-- ⏳ **`requiresUnmeteredNetwork` half still open** — BGTaskScheduler has no Wi-Fi-only flag at
-  all, at any granularity, so there is no OS-level fix available the way there was for charging.
-  This half has no cheaper fix than periodic wakes.
+- ✅ **Everything else mitigated in 3.5.1** — BGTaskScheduler has no Wi-Fi-only flag at any
+  granularity, so periodic wakes are the only option for `requiresUnmeteredNetwork` and for
+  mixed charging queues. The dispatcher now asks to be woken 15 minutes after a constraint
+  deferral instead of immediately (sooner when a deadline is near). The wait does not gate
+  execution: a wake caused by any other task still runs the deferred one if its constraint is
+  met by then. No retry budget is spent.
 
 ---
 
@@ -261,11 +321,8 @@ has to come from somewhere else.
   a still-401 retry, a failed refresh call, or a refresh response missing the configured
   `tokenResponsePath` all pass through as the final result rather than looping. HMAC signing is
   a pure function (no Ktor dependency), applied last so it covers the final outgoing request
-  after every other header/body mutation. **Scope note**: currently wired into
-  `HttpRequestWorker` only, not `HttpDownloadWorker`/`HttpUploadWorker`/`HttpSyncWorker`/the
-  parallel variants — `TokenRefresh.kt`'s own KDoc names these as future adopters, so this
-  looks like a deliberate phase-1 scope, not an oversight, but hasn't been confirmed as
-  permanent scope. Covered by `HttpRequestSigningAndTokenRefreshTest`,
+  after every other header/body mutation. Extended to the other HTTP workers in 3.5.1.
+  Covered by `HttpRequestSigningAndTokenRefreshTest`,
   `HmacRequestSigningTest`, `TokenRefreshTest`.
 - ✅ **Android FGS-type diagnosability** ([#82](https://github.com/brewkits/kmpworkmanager/issues/82)) —
   shipped (`f6cab53`), this entry was just stale. `KmpHeavyWorker.readManifestForegroundServiceType()`
@@ -441,12 +498,13 @@ source; all are fixed in v2.5.0 before publish:
 
 ### Tracked but deferred to 2.6 (v2.5 stretch ↛ not shipped)
 
-- 🚧 `IosFileStorage` SRP split — stage 0 design lock-in
-  (`docs/internal/IOS_FILE_STORAGE_SPLIT.md`) + `storage/BaseDirectory.kt`
-  scaffold committed; per-store extraction across stages 1–5 still pending.
-- ⏳ `IosBackgroundDownloadWorker` polish — authentication challenges, TLS
-  pinning hook. **Upload variant and `sharedContainerIdentifier` landing in the
-  "Ultra 1+2+3" pass** — see `IosBackgroundUploadWorker` below once shipped.
+- 🚧 `IosFileStorage` SRP split — stages 0–4 ✅ shipped in 3.5.0; the constructor is deprecated
+  since 3.5.1. **Left for 4.0**: take it out of the public API. It is a constructor parameter of
+  the public `ChainExecutor`, `NativeTaskScheduler` and `DynamicTaskDispatcher`, so moving those
+  onto the stores is breaking too. See `docs/internal/IOS_FILE_STORAGE_SPLIT.md`.
+- ✅ `IosBackgroundUploadWorker` and `sharedContainerIdentifier` — shipped in 3.4.0.
+- ✅ TLS pinning for background `URLSession` transfers — shipped in 3.5.1. Other challenge types
+  keep the system's default handling.
 
 ---
 
@@ -529,18 +587,17 @@ v2.6 polishes the rough edges that surface during on-call.
   `protected open val`, with companion-object aliases (`FGS_DATA_SYNC`,
   `FGS_MEDIA_PROCESSING`, `FGS_CAMERA`, …). Coverage:
   `KmpHeavyWorkerFgsTypeTest`.
-- ⏳ Stretch: lint-style runtime check that the host manifest declares a
-  matching `<service android:foregroundServiceType=…>` entry.
+- ✅ Stretch: runtime check of the host manifest's `foregroundServiceType` — shipped via
+  [#82](https://github.com/brewkits/kmpworkmanager/issues/82)
+  (`KmpHeavyWorker.readManifestForegroundServiceType()`), as diagnostics only.
 
-### 2. Threat model + SRE runbook
-- ⏳ `docs/THREAT_MODEL.md` — STRIDE table for the scheduler, persistence
-  layer, and built-in HTTP workers. Spell out what the library does and does
-  NOT defend against (DNS rebinding, malicious worker, App Group container
-  cross-app reads, …).
-- ⏳ `docs/SRE_RUNBOOK.md` — "task X is silently not running, what do I check?"
-  decision tree. Should cover: low-power-mode rejection, BGTaskScheduler
-  budget exhaustion, alarm permission revocation, FGS type mismatch on
-  Android 14+.
+### 2. Threat model + SRE runbook — ✅ shipped in 3.5.1
+- ✅ [`docs/THREAT_MODEL.md`](./THREAT_MODEL.md) — STRIDE tables for the scheduler, persistence and
+  HTTP workers. Each row names the test behind it, or says there is none.
+- ✅ [`docs/SRE_RUNBOOK.md`](./SRE_RUNBOOK.md) — "my task is not running", built on the messages
+  the library really logs.
+- ✅ Found while writing them, fixed in 3.5.1: clean-up deleted data of work still waiting (iOS task
+  metadata after 7 days, Android overflow input after 24 hours).
 
 ### 3. iOS Live Activity helper — ✅ shipped in 3.2.0
 - ✅ `IosLiveActivityBridge` (expect/actual) — lightweight Kotlin/Native bridge that subscribes
@@ -551,7 +608,8 @@ v2.6 polishes the rough edges that surface during on-call.
 - ⚠️ **Scope limit (verified in code)**: this only relays progress while the app process is
   alive — `TaskProgressBus` is an in-memory `SharedFlow`, not persisted. It cannot update a
   Live Activity after the app is killed. Real post-kill updates need `BGContinuedProcessingTask`
-  (see §1 below), which isn't GA yet — don't build against this bridge expecting it to survive
+  (see v3.0 §1 below), which this library does not support yet — don't build against this
+  bridge expecting it to survive
   process death.
 
 ### 3b. App Group storage — ✅ read-only sharing shipped in 3.4.0, live sync not started
@@ -568,27 +626,20 @@ v2.6 polishes the rough edges that surface during on-call.
   at once. Making that safe needs a Darwin-notification-driven cache-invalidation redesign
   across all three, which is its own milestone, not a bolt-on. Until then: **one process runs
   the scheduler; other processes (widgets/extensions) may only read** from the shared
-  container via their own `IosFileStorage(baseDirectory = ...)`.
-- ⚠️ Also unresolved: `BackgroundDownloadStateStore` (background-URLSession completion
-  tracking) is not wired to `appGroupIdentifier` — it always writes to the main app's private
-  Application Support directory. Combining this with the App Group storage above (so an
-  extension could see pending/complete background transfers, not just scheduled tasks) is
-  future work, not done in 3.4.0.
+  container; since 3.5.1 through `IosSharedTaskReader`.
+- ✅ `BackgroundDownloadStateStore` (background-URLSession completion tracking) follows
+  `appGroupIdentifier` since 3.5.1, including transfers in flight at the time of the move.
 
-### 4. Per-task QoS profiles
-- ⏳ Introduce `TaskQoSProfile` enum:
-  - `MEDIA_UPLOAD_OVER_WIFI` — `requiresUnmeteredNetwork = true`,
-    `priority = HIGH`, FGS type `dataSync` on Android.
-  - `META_SYNC_BACKGROUND` — `requiresNetwork = true`, `priority = LOW`,
-    cellular OK, no FGS.
-  - `CRITICAL_DEFERRED` — `priority = CRITICAL`, retries forever within
-    scheduler quota.
-- ⏳ Profile maps to `Constraints` + `TaskPriority` so existing API stays
-  source-compatible.
+### 4. Per-task QoS profiles — ✅ shipped in 3.5.1
+- ✅ `TaskQoSProfile` with `MEDIA_UPLOAD_OVER_WIFI`, `META_SYNC_BACKGROUND` and
+  `CRITICAL_DEFERRED`. Each is a plain `Constraints` + `TaskPriority` pair, applied with
+  `TaskRequest.withProfile()` or by passing `profile.constraints` to `enqueue`.
+- "Retries forever" is `maxRetries = Int.MAX_VALUE`, because the `-1` default means 5 attempts on
+  iOS. That value used to overflow and abandon the task after one run on both platforms; fixed.
 
-### 5. DI-agnostic init — 🚧 moved to its own milestone
+### 5. DI-agnostic init — ✅ shipped in 3.3.0
 Promoted out of v2.6 and rescoped after [discussion #66](https://github.com/brewkits/kmpworkmanager/discussions/66).
-See [v3.3 — DI-agnostic init](#v33--di-agnostic-init-koin-removal) below.
+See [v3.3 — DI-agnostic init](#v33--di-agnostic-init-koin-removal---shipped-in-330) below.
 
 ### 6. Flutter parity — Group 2 built-in workers
 - ✅ **HMAC-SHA256 request signing** (`request_signing.dart` parity) — shipped, see #81 above.
@@ -760,8 +811,10 @@ projects and warrant a major-version bump. None are scheduled — call this a
 
 ### 1. iOS 26 — `BGContinuedProcessingTask` support
 
-> **Status: ⏳ Planned — pending iOS 26 GM & Kotlin/Native binding availability.**
-> iOS 26 was announced at WWDC 2025. API is in Developer Beta; not stable until Q4 2026.
+> **Status: ⏳ Planned — needs a Kotlin upgrade here, and an iOS 26+ device to verify.**
+> The API is in the public iOS SDK, and Kotlin/Native binds it from 2.3.20 at the latest
+> (checked 2026-12-25 with `klib dump-metadata`: absent in 2.1.21, present in 2.3.20, 2.4.20
+> and 2.5.0). This project builds with 2.1.21.
 
 `BGContinuedProcessingTask` (new in `BackgroundTasks` framework, iOS 26) is the premier
 background API for **user-initiated, long-running jobs** — file exports, video transcoding,
@@ -788,15 +841,16 @@ bulk photo upload — that must complete even after the user backgrounds the app
 - **Not supported on iOS Simulator** — physical device required (same constraint as
   `IosBackgroundDownloadWorker`).
 
-**Blockers before implementation:**
-1. iOS 26 GM / public release (expected Q4 2026).
-2. Kotlin/Native interop headers for `BGContinuedProcessingTask` (will ship with
-   Kotlin 2.2+ native toolchain update targeting iOS 26 SDK).
-3. Verification that `BGTaskScheduler.shared.supportedResources` is queryable from
+**Before implementation:**
+1. ✅ iOS 26 public release.
+2. ⏳ Upgrade Kotlin from 2.1.21 to 2.3.20 or later, together with KSP, Compose and the
+   compile-testing dependencies. Raising it also raises the minimum Kotlin version for iOS
+   consumers of the published klibs, so it needs a release-note entry.
+3. ⏳ Verify that `BGTaskScheduler.shared.supportedResources` is queryable from
    Kotlin/Native without crashing on iOS < 26.
 
 ### 1. ChainExecutor → explicit state machine
-- 💭 The current `ChainExecutor` (1,505 lines) hides its lifecycle inside
+- 💭 The current `ChainExecutor` (2,034 lines at 3.5.0) hides its lifecycle inside
   imperative coroutine code; recovery from process death depends on subtle
   ordering of progress writes vs. step execution. A typed state machine
   (`enum ChainState { PENDING, EXECUTING_STEP(idx), AWAITING_RETRY(idx, until), … }`)

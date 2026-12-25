@@ -141,6 +141,22 @@ final enum class dev.brewkits.kmpworkmanager.background.domain/TaskPriority : ko
     }
 }
 
+final enum class dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile : kotlin/Enum<dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile> { // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile|null[0]
+    enum entry CRITICAL_DEFERRED // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.CRITICAL_DEFERRED|null[0]
+    enum entry MEDIA_UPLOAD_OVER_WIFI // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.MEDIA_UPLOAD_OVER_WIFI|null[0]
+    enum entry META_SYNC_BACKGROUND // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.META_SYNC_BACKGROUND|null[0]
+
+    final val constraints // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.constraints|{}constraints[0]
+        final fun <get-constraints>(): dev.brewkits.kmpworkmanager.background.domain/Constraints // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.constraints.<get-constraints>|<get-constraints>(){}[0]
+    final val entries // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile> // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.entries.<get-entries>|<get-entries>#static(){}[0]
+    final val priority // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.priority|{}priority[0]
+        final fun <get-priority>(): dev.brewkits.kmpworkmanager.background.domain/TaskPriority // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.priority.<get-priority>|<get-priority>(){}[0]
+
+    final fun valueOf(kotlin/String): dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile> // dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile.values|values#static(){}[0]
+}
+
 final enum class dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm : kotlin/Enum<dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm> { // dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm|null[0]
     enum entry MD5 // dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm.MD5|null[0]
     enum entry SHA1 // dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm.SHA1|null[0]
@@ -217,6 +233,7 @@ final enum class dev.brewkits.kmpworkmanager.workers.config/HttpMethod : kotlin/
 
 abstract interface dev.brewkits.kmpworkmanager.background.data/IosNetworkStateProvider { // dev.brewkits.kmpworkmanager.background.data/IosNetworkStateProvider|null[0]
     abstract fun isNetworkCellular(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/IosNetworkStateProvider.isNetworkCellular|isNetworkCellular(){}[0]
+    open fun isNetworkAvailable(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/IosNetworkStateProvider.isNetworkAvailable|isNetworkAvailable(){}[0]
 }
 
 abstract interface dev.brewkits.kmpworkmanager.background.data/IosWorker : dev.brewkits.kmpworkmanager.background.domain/Worker { // dev.brewkits.kmpworkmanager.background.data/IosWorker|null[0]
@@ -483,6 +500,11 @@ abstract interface dev.brewkits.kmpworkmanager.utils/CustomLogger { // dev.brewk
     abstract fun log(dev.brewkits.kmpworkmanager.utils/Logger.Level, kotlin/String, kotlin/String, kotlin/Throwable?) // dev.brewkits.kmpworkmanager.utils/CustomLogger.log|log(dev.brewkits.kmpworkmanager.utils.Logger.Level;kotlin.String;kotlin.String;kotlin.Throwable?){}[0]
 }
 
+abstract interface dev.brewkits.kmpworkmanager.workers.builtins/IosServerTrustGate { // dev.brewkits.kmpworkmanager.workers.builtins/IosServerTrustGate|null[0]
+    abstract fun allows(platform.Foundation/NSURLAuthenticationChallenge): kotlin/Boolean // dev.brewkits.kmpworkmanager.workers.builtins/IosServerTrustGate.allows|allows(platform.Foundation.NSURLAuthenticationChallenge){}[0]
+    abstract fun isPinned(kotlin/String): kotlin/Boolean // dev.brewkits.kmpworkmanager.workers.builtins/IosServerTrustGate.isPinned|isPinned(kotlin.String){}[0]
+}
+
 sealed interface dev.brewkits.kmpworkmanager.background.domain/TaskTrigger { // dev.brewkits.kmpworkmanager.background.domain/TaskTrigger|null[0]
     final class ContentUri : dev.brewkits.kmpworkmanager.background.domain/TaskTrigger { // dev.brewkits.kmpworkmanager.background.domain/TaskTrigger.ContentUri|null[0]
         constructor <init>(kotlin/String, kotlin/Boolean = ...) // dev.brewkits.kmpworkmanager.background.domain/TaskTrigger.ContentUri.<init>|<init>(kotlin.String;kotlin.Boolean){}[0]
@@ -658,7 +680,7 @@ final class dev.brewkits.kmpworkmanager.background.data/ChainExecutor { // dev.b
 }
 
 final class dev.brewkits.kmpworkmanager.background.data/ChainProgress { // dev.brewkits.kmpworkmanager.background.data/ChainProgress|null[0]
-    constructor <init>(kotlin/Int = ..., kotlin/String, kotlin/Int, kotlin.collections/List<kotlin/Int> = ..., kotlin.collections/Map<kotlin/Int, kotlin.collections/List<kotlin/Int>> = ..., kotlin/Int? = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/Map<kotlin/Int, kotlin/Int> = ...) // dev.brewkits.kmpworkmanager.background.data/ChainProgress.<init>|<init>(kotlin.Int;kotlin.String;kotlin.Int;kotlin.collections.List<kotlin.Int>;kotlin.collections.Map<kotlin.Int,kotlin.collections.List<kotlin.Int>>;kotlin.Int?;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.collections.Map<kotlin.Int,kotlin.Int>){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin/String, kotlin/Int, kotlin.collections/List<kotlin/Int> = ..., kotlin.collections/Map<kotlin/Int, kotlin.collections/List<kotlin/Int>> = ..., kotlin/Int? = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/Map<kotlin/Int, kotlin/Int> = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlinx.serialization.json/JsonObject? = ..., kotlin.collections/Map<kotlin/Int, kotlinx.serialization.json/JsonObject> = ..., kotlin/Long? = ..., kotlin/Long? = ...) // dev.brewkits.kmpworkmanager.background.data/ChainProgress.<init>|<init>(kotlin.Int;kotlin.String;kotlin.Int;kotlin.collections.List<kotlin.Int>;kotlin.collections.Map<kotlin.Int,kotlin.collections.List<kotlin.Int>>;kotlin.Int?;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.collections.Map<kotlin.Int,kotlin.Int>;kotlin.Boolean;kotlin.Boolean;kotlinx.serialization.json.JsonObject?;kotlin.collections.Map<kotlin.Int,kotlinx.serialization.json.JsonObject>;kotlin.Long?;kotlin.Long?){}[0]
 
     final val chainId // dev.brewkits.kmpworkmanager.background.data/ChainProgress.chainId|{}chainId[0]
         final fun <get-chainId>(): kotlin/String // dev.brewkits.kmpworkmanager.background.data/ChainProgress.chainId.<get-chainId>|<get-chainId>(){}[0]
@@ -668,24 +690,42 @@ final class dev.brewkits.kmpworkmanager.background.data/ChainProgress { // dev.b
         final fun <get-completedTasksInSteps>(): kotlin.collections/Map<kotlin/Int, kotlin.collections/List<kotlin/Int>> // dev.brewkits.kmpworkmanager.background.data/ChainProgress.completedTasksInSteps.<get-completedTasksInSteps>|<get-completedTasksInSteps>(){}[0]
     final val crashAttemptCount // dev.brewkits.kmpworkmanager.background.data/ChainProgress.crashAttemptCount|{}crashAttemptCount[0]
         final fun <get-crashAttemptCount>(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.crashAttemptCount.<get-crashAttemptCount>|<get-crashAttemptCount>(){}[0]
+    final val isQuarantined // dev.brewkits.kmpworkmanager.background.data/ChainProgress.isQuarantined|{}isQuarantined[0]
+        final fun <get-isQuarantined>(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/ChainProgress.isQuarantined.<get-isQuarantined>|<get-isQuarantined>(){}[0]
+    final val isRunning // dev.brewkits.kmpworkmanager.background.data/ChainProgress.isRunning|{}isRunning[0]
+        final fun <get-isRunning>(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/ChainProgress.isRunning.<get-isRunning>|<get-isRunning>(){}[0]
     final val lastError // dev.brewkits.kmpworkmanager.background.data/ChainProgress.lastError|{}lastError[0]
         final fun <get-lastError>(): kotlin/String? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.lastError.<get-lastError>|<get-lastError>(){}[0]
     final val lastFailedStep // dev.brewkits.kmpworkmanager.background.data/ChainProgress.lastFailedStep|{}lastFailedStep[0]
         final fun <get-lastFailedStep>(): kotlin/Int? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.lastFailedStep.<get-lastFailedStep>|<get-lastFailedStep>(){}[0]
     final val maxRetries // dev.brewkits.kmpworkmanager.background.data/ChainProgress.maxRetries|{}maxRetries[0]
         final fun <get-maxRetries>(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.maxRetries.<get-maxRetries>|<get-maxRetries>(){}[0]
+    final val recheckAtMs // dev.brewkits.kmpworkmanager.background.data/ChainProgress.recheckAtMs|{}recheckAtMs[0]
+        final fun <get-recheckAtMs>(): kotlin/Long? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.recheckAtMs.<get-recheckAtMs>|<get-recheckAtMs>(){}[0]
+    final val retryAtMs // dev.brewkits.kmpworkmanager.background.data/ChainProgress.retryAtMs|{}retryAtMs[0]
+        final fun <get-retryAtMs>(): kotlin/Long? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.retryAtMs.<get-retryAtMs>|<get-retryAtMs>(){}[0]
     final val retryCount // dev.brewkits.kmpworkmanager.background.data/ChainProgress.retryCount|{}retryCount[0]
         final fun <get-retryCount>(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.retryCount.<get-retryCount>|<get-retryCount>(){}[0]
     final val schemaVersion // dev.brewkits.kmpworkmanager.background.data/ChainProgress.schemaVersion|{}schemaVersion[0]
         final fun <get-schemaVersion>(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.schemaVersion.<get-schemaVersion>|<get-schemaVersion>(){}[0]
+    final val stepOutput // dev.brewkits.kmpworkmanager.background.data/ChainProgress.stepOutput|{}stepOutput[0]
+        final fun <get-stepOutput>(): kotlinx.serialization.json/JsonObject? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.stepOutput.<get-stepOutput>|<get-stepOutput>(){}[0]
     final val stepRetryCounts // dev.brewkits.kmpworkmanager.background.data/ChainProgress.stepRetryCounts|{}stepRetryCounts[0]
         final fun <get-stepRetryCounts>(): kotlin.collections/Map<kotlin/Int, kotlin/Int> // dev.brewkits.kmpworkmanager.background.data/ChainProgress.stepRetryCounts.<get-stepRetryCounts>|<get-stepRetryCounts>(){}[0]
+    final val taskOutputs // dev.brewkits.kmpworkmanager.background.data/ChainProgress.taskOutputs|{}taskOutputs[0]
+        final fun <get-taskOutputs>(): kotlin.collections/Map<kotlin/Int, kotlinx.serialization.json/JsonObject> // dev.brewkits.kmpworkmanager.background.data/ChainProgress.taskOutputs.<get-taskOutputs>|<get-taskOutputs>(){}[0]
     final val totalSteps // dev.brewkits.kmpworkmanager.background.data/ChainProgress.totalSteps|{}totalSteps[0]
         final fun <get-totalSteps>(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.totalSteps.<get-totalSteps>|<get-totalSteps>(){}[0]
 
     final fun component1(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component1|component1(){}[0]
     final fun component10(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component10|component10(){}[0]
     final fun component11(): kotlin.collections/Map<kotlin/Int, kotlin/Int> // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component11|component11(){}[0]
+    final fun component12(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component12|component12(){}[0]
+    final fun component13(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component13|component13(){}[0]
+    final fun component14(): kotlinx.serialization.json/JsonObject? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component14|component14(){}[0]
+    final fun component15(): kotlin.collections/Map<kotlin/Int, kotlinx.serialization.json/JsonObject> // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component15|component15(){}[0]
+    final fun component16(): kotlin/Long? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component16|component16(){}[0]
+    final fun component17(): kotlin/Long? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component17|component17(){}[0]
     final fun component2(): kotlin/String // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component2|component2(){}[0]
     final fun component3(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component3|component3(){}[0]
     final fun component4(): kotlin.collections/List<kotlin/Int> // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component4|component4(){}[0]
@@ -694,7 +734,7 @@ final class dev.brewkits.kmpworkmanager.background.data/ChainProgress { // dev.b
     final fun component7(): kotlin/String? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component7|component7(){}[0]
     final fun component8(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component8|component8(){}[0]
     final fun component9(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.component9|component9(){}[0]
-    final fun copy(kotlin/Int = ..., kotlin/String = ..., kotlin/Int = ..., kotlin.collections/List<kotlin/Int> = ..., kotlin.collections/Map<kotlin/Int, kotlin.collections/List<kotlin/Int>> = ..., kotlin/Int? = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/Map<kotlin/Int, kotlin/Int> = ...): dev.brewkits.kmpworkmanager.background.data/ChainProgress // dev.brewkits.kmpworkmanager.background.data/ChainProgress.copy|copy(kotlin.Int;kotlin.String;kotlin.Int;kotlin.collections.List<kotlin.Int>;kotlin.collections.Map<kotlin.Int,kotlin.collections.List<kotlin.Int>>;kotlin.Int?;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.collections.Map<kotlin.Int,kotlin.Int>){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/String = ..., kotlin/Int = ..., kotlin.collections/List<kotlin/Int> = ..., kotlin.collections/Map<kotlin/Int, kotlin.collections/List<kotlin/Int>> = ..., kotlin/Int? = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin.collections/Map<kotlin/Int, kotlin/Int> = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlinx.serialization.json/JsonObject? = ..., kotlin.collections/Map<kotlin/Int, kotlinx.serialization.json/JsonObject> = ..., kotlin/Long? = ..., kotlin/Long? = ...): dev.brewkits.kmpworkmanager.background.data/ChainProgress // dev.brewkits.kmpworkmanager.background.data/ChainProgress.copy|copy(kotlin.Int;kotlin.String;kotlin.Int;kotlin.collections.List<kotlin.Int>;kotlin.collections.Map<kotlin.Int,kotlin.collections.List<kotlin.Int>>;kotlin.Int?;kotlin.String?;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.collections.Map<kotlin.Int,kotlin.Int>;kotlin.Boolean;kotlin.Boolean;kotlinx.serialization.json.JsonObject?;kotlin.collections.Map<kotlin.Int,kotlinx.serialization.json.JsonObject>;kotlin.Long?;kotlin.Long?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/ChainProgress.equals|equals(kotlin.Any?){}[0]
     final fun getCompletionPercentage(): kotlin/Int // dev.brewkits.kmpworkmanager.background.data/ChainProgress.getCompletionPercentage|getCompletionPercentage(){}[0]
     final fun getNextStepIndex(): kotlin/Int? // dev.brewkits.kmpworkmanager.background.data/ChainProgress.getNextStepIndex|getNextStepIndex(){}[0]
@@ -743,6 +783,7 @@ final class dev.brewkits.kmpworkmanager.background.data/CorruptQueueException : 
 final class dev.brewkits.kmpworkmanager.background.data/DefaultIosNetworkStateProvider : dev.brewkits.kmpworkmanager.background.data/IosNetworkStateProvider { // dev.brewkits.kmpworkmanager.background.data/DefaultIosNetworkStateProvider|null[0]
     constructor <init>() // dev.brewkits.kmpworkmanager.background.data/DefaultIosNetworkStateProvider.<init>|<init>(){}[0]
 
+    final fun isNetworkAvailable(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/DefaultIosNetworkStateProvider.isNetworkAvailable|isNetworkAvailable(){}[0]
     final fun isNetworkCellular(): kotlin/Boolean // dev.brewkits.kmpworkmanager.background.data/DefaultIosNetworkStateProvider.isNetworkCellular|isNetworkCellular(){}[0]
 }
 
@@ -1502,7 +1543,7 @@ final class dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig { // de
 }
 
 final class dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig { // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig|null[0]
-    constructor <init>(kotlin/String, kotlin/String, kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Long? = ..., kotlin/String? = ..., dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm = ..., dev.brewkits.kmpworkmanager.workers.config/DuplicatePolicy = ..., kotlin/Long? = ...) // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.<init>|<init>(kotlin.String;kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Long;kotlin.Boolean;kotlin.Long?;kotlin.String?;dev.brewkits.kmpworkmanager.workers.config.ChecksumAlgorithm;dev.brewkits.kmpworkmanager.workers.config.DuplicatePolicy;kotlin.Long?){}[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Long? = ..., kotlin/String? = ..., dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm = ..., dev.brewkits.kmpworkmanager.workers.config/DuplicatePolicy = ..., kotlin/Long? = ..., dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? = ..., dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? = ...) // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.<init>|<init>(kotlin.String;kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Long;kotlin.Boolean;kotlin.Long?;kotlin.String?;dev.brewkits.kmpworkmanager.workers.config.ChecksumAlgorithm;dev.brewkits.kmpworkmanager.workers.config.DuplicatePolicy;kotlin.Long?;dev.brewkits.kmpworkmanager.workers.config.HmacSigningConfig?;dev.brewkits.kmpworkmanager.workers.config.TokenRefreshConfig?){}[0]
 
     final val checksumAlgorithm // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.checksumAlgorithm|{}checksumAlgorithm[0]
         final fun <get-checksumAlgorithm>(): dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.checksumAlgorithm.<get-checksumAlgorithm>|<get-checksumAlgorithm>(){}[0]
@@ -1510,6 +1551,8 @@ final class dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig { // d
         final fun <get-expectedChecksum>(): kotlin/String? // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.expectedChecksum.<get-expectedChecksum>|<get-expectedChecksum>(){}[0]
     final val headers // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.headers|{}headers[0]
         final fun <get-headers>(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.headers.<get-headers>|<get-headers>(){}[0]
+    final val hmacSigning // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.hmacSigning|{}hmacSigning[0]
+        final fun <get-hmacSigning>(): dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.hmacSigning.<get-hmacSigning>|<get-hmacSigning>(){}[0]
     final val maxBytes // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.maxBytes|{}maxBytes[0]
         final fun <get-maxBytes>(): kotlin/Long? // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.maxBytes.<get-maxBytes>|<get-maxBytes>(){}[0]
     final val maxBytesPerSecond // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.maxBytesPerSecond|{}maxBytesPerSecond[0]
@@ -1522,11 +1565,15 @@ final class dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig { // d
         final fun <get-savePath>(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.savePath.<get-savePath>|<get-savePath>(){}[0]
     final val timeoutMs // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.timeoutMs|{}timeoutMs[0]
         final fun <get-timeoutMs>(): kotlin/Long // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.timeoutMs.<get-timeoutMs>|<get-timeoutMs>(){}[0]
+    final val tokenRefresh // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.tokenRefresh|{}tokenRefresh[0]
+        final fun <get-tokenRefresh>(): dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.tokenRefresh.<get-tokenRefresh>|<get-tokenRefresh>(){}[0]
     final val url // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.url|{}url[0]
         final fun <get-url>(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.url.<get-url>|<get-url>(){}[0]
 
     final fun component1(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.component1|component1(){}[0]
     final fun component10(): kotlin/Long? // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.component10|component10(){}[0]
+    final fun component11(): dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.component11|component11(){}[0]
+    final fun component12(): dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.component12|component12(){}[0]
     final fun component2(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.component2|component2(){}[0]
     final fun component3(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.component3|component3(){}[0]
     final fun component4(): kotlin/Long // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.component4|component4(){}[0]
@@ -1535,7 +1582,7 @@ final class dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig { // d
     final fun component7(): kotlin/String? // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.component7|component7(){}[0]
     final fun component8(): dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.component8|component8(){}[0]
     final fun component9(): dev.brewkits.kmpworkmanager.workers.config/DuplicatePolicy // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.component9|component9(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Long? = ..., kotlin/String? = ..., dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm = ..., dev.brewkits.kmpworkmanager.workers.config/DuplicatePolicy = ..., kotlin/Long? = ...): dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.copy|copy(kotlin.String;kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Long;kotlin.Boolean;kotlin.Long?;kotlin.String?;dev.brewkits.kmpworkmanager.workers.config.ChecksumAlgorithm;dev.brewkits.kmpworkmanager.workers.config.DuplicatePolicy;kotlin.Long?){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Long? = ..., kotlin/String? = ..., dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm = ..., dev.brewkits.kmpworkmanager.workers.config/DuplicatePolicy = ..., kotlin/Long? = ..., dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? = ..., dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? = ...): dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.copy|copy(kotlin.String;kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Long;kotlin.Boolean;kotlin.Long?;kotlin.String?;dev.brewkits.kmpworkmanager.workers.config.ChecksumAlgorithm;dev.brewkits.kmpworkmanager.workers.config.DuplicatePolicy;kotlin.Long?;dev.brewkits.kmpworkmanager.workers.config.HmacSigningConfig?;dev.brewkits.kmpworkmanager.workers.config.TokenRefreshConfig?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpDownloadConfig.toString|toString(){}[0]
@@ -1605,10 +1652,12 @@ final class dev.brewkits.kmpworkmanager.workers.config/HttpRequestConfig { // de
 }
 
 final class dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig { // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig|null[0]
-    constructor <init>(kotlin/String, kotlin/String = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlinx.serialization.json/JsonElement? = ..., kotlin/Long = ...) // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.<init>|<init>(kotlin.String;kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlinx.serialization.json.JsonElement?;kotlin.Long){}[0]
+    constructor <init>(kotlin/String, kotlin/String = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlinx.serialization.json/JsonElement? = ..., kotlin/Long = ..., dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? = ..., dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? = ...) // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.<init>|<init>(kotlin.String;kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlinx.serialization.json.JsonElement?;kotlin.Long;dev.brewkits.kmpworkmanager.workers.config.HmacSigningConfig?;dev.brewkits.kmpworkmanager.workers.config.TokenRefreshConfig?){}[0]
 
     final val headers // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.headers|{}headers[0]
         final fun <get-headers>(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.headers.<get-headers>|<get-headers>(){}[0]
+    final val hmacSigning // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.hmacSigning|{}hmacSigning[0]
+        final fun <get-hmacSigning>(): dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.hmacSigning.<get-hmacSigning>|<get-hmacSigning>(){}[0]
     final val httpMethod // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.httpMethod|{}httpMethod[0]
         final fun <get-httpMethod>(): dev.brewkits.kmpworkmanager.workers.config/HttpMethod // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.httpMethod.<get-httpMethod>|<get-httpMethod>(){}[0]
     final val method // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.method|{}method[0]
@@ -1617,6 +1666,8 @@ final class dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig { // dev.b
         final fun <get-requestBody>(): kotlinx.serialization.json/JsonElement? // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.requestBody.<get-requestBody>|<get-requestBody>(){}[0]
     final val timeoutMs // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.timeoutMs|{}timeoutMs[0]
         final fun <get-timeoutMs>(): kotlin/Long // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.timeoutMs.<get-timeoutMs>|<get-timeoutMs>(){}[0]
+    final val tokenRefresh // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.tokenRefresh|{}tokenRefresh[0]
+        final fun <get-tokenRefresh>(): dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.tokenRefresh.<get-tokenRefresh>|<get-tokenRefresh>(){}[0]
     final val url // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.url|{}url[0]
         final fun <get-url>(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.url.<get-url>|<get-url>(){}[0]
 
@@ -1625,7 +1676,9 @@ final class dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig { // dev.b
     final fun component3(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.component3|component3(){}[0]
     final fun component4(): kotlinx.serialization.json/JsonElement? // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.component4|component4(){}[0]
     final fun component5(): kotlin/Long // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.component5|component5(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlinx.serialization.json/JsonElement? = ..., kotlin/Long = ...): dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.copy|copy(kotlin.String;kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlinx.serialization.json.JsonElement?;kotlin.Long){}[0]
+    final fun component6(): dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.component6|component6(){}[0]
+    final fun component7(): dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.component7|component7(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlinx.serialization.json/JsonElement? = ..., kotlin/Long = ..., dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? = ..., dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? = ...): dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.copy|copy(kotlin.String;kotlin.String;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlinx.serialization.json.JsonElement?;kotlin.Long;dev.brewkits.kmpworkmanager.workers.config.HmacSigningConfig?;dev.brewkits.kmpworkmanager.workers.config.TokenRefreshConfig?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig.toString|toString(){}[0]
@@ -1647,7 +1700,7 @@ final class dev.brewkits.kmpworkmanager.workers.config/HttpSyncConfig { // dev.b
 }
 
 final class dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig { // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig|null[0]
-    constructor <init>(kotlin/String, kotlin/String, kotlin/String = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Long = ..., kotlin/Long? = ...) // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.String?;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Long;kotlin.Long?){}[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Long = ..., kotlin/Long? = ..., dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? = ..., dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? = ...) // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.String?;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Long;kotlin.Long?;dev.brewkits.kmpworkmanager.workers.config.HmacSigningConfig?;dev.brewkits.kmpworkmanager.workers.config.TokenRefreshConfig?){}[0]
 
     final val fields // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.fields|{}fields[0]
         final fun <get-fields>(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.fields.<get-fields>|<get-fields>(){}[0]
@@ -1659,16 +1712,22 @@ final class dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig { // dev
         final fun <get-filePath>(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.filePath.<get-filePath>|<get-filePath>(){}[0]
     final val headers // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.headers|{}headers[0]
         final fun <get-headers>(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.headers.<get-headers>|<get-headers>(){}[0]
+    final val hmacSigning // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.hmacSigning|{}hmacSigning[0]
+        final fun <get-hmacSigning>(): dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.hmacSigning.<get-hmacSigning>|<get-hmacSigning>(){}[0]
     final val maxBytesPerSecond // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.maxBytesPerSecond|{}maxBytesPerSecond[0]
         final fun <get-maxBytesPerSecond>(): kotlin/Long? // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.maxBytesPerSecond.<get-maxBytesPerSecond>|<get-maxBytesPerSecond>(){}[0]
     final val mimeType // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.mimeType|{}mimeType[0]
         final fun <get-mimeType>(): kotlin/String? // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.mimeType.<get-mimeType>|<get-mimeType>(){}[0]
     final val timeoutMs // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.timeoutMs|{}timeoutMs[0]
         final fun <get-timeoutMs>(): kotlin/Long // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.timeoutMs.<get-timeoutMs>|<get-timeoutMs>(){}[0]
+    final val tokenRefresh // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.tokenRefresh|{}tokenRefresh[0]
+        final fun <get-tokenRefresh>(): dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.tokenRefresh.<get-tokenRefresh>|<get-tokenRefresh>(){}[0]
     final val url // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.url|{}url[0]
         final fun <get-url>(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.url.<get-url>|<get-url>(){}[0]
 
     final fun component1(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.component1|component1(){}[0]
+    final fun component10(): dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.component10|component10(){}[0]
+    final fun component11(): dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.component11|component11(){}[0]
     final fun component2(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.component2|component2(){}[0]
     final fun component3(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.component3|component3(){}[0]
     final fun component4(): kotlin/String? // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.component4|component4(){}[0]
@@ -1677,7 +1736,7 @@ final class dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig { // dev
     final fun component7(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.component7|component7(){}[0]
     final fun component8(): kotlin/Long // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.component8|component8(){}[0]
     final fun component9(): kotlin/Long? // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.component9|component9(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Long = ..., kotlin/Long? = ...): dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.String?;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Long;kotlin.Long?){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Long = ..., kotlin/Long? = ..., dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? = ..., dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? = ...): dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.String?;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Long;kotlin.Long?;dev.brewkits.kmpworkmanager.workers.config.HmacSigningConfig?;dev.brewkits.kmpworkmanager.workers.config.TokenRefreshConfig?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/HttpUploadConfig.toString|toString(){}[0]
@@ -1797,7 +1856,7 @@ final class dev.brewkits.kmpworkmanager.workers.config/IosBackgroundUploadConfig
 }
 
 final class dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig { // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig|null[0]
-    constructor <init>(kotlin/String, kotlin/String, kotlin/Int = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Long = ..., kotlin/String? = ..., dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm = ..., kotlin/Boolean = ..., kotlin/Long? = ...) // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.<init>|<init>(kotlin.String;kotlin.String;kotlin.Int;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Long;kotlin.String?;dev.brewkits.kmpworkmanager.workers.config.ChecksumAlgorithm;kotlin.Boolean;kotlin.Long?){}[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/Int = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Long = ..., kotlin/String? = ..., dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm = ..., kotlin/Boolean = ..., kotlin/Long? = ..., dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? = ..., dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? = ...) // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.<init>|<init>(kotlin.String;kotlin.String;kotlin.Int;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Long;kotlin.String?;dev.brewkits.kmpworkmanager.workers.config.ChecksumAlgorithm;kotlin.Boolean;kotlin.Long?;dev.brewkits.kmpworkmanager.workers.config.HmacSigningConfig?;dev.brewkits.kmpworkmanager.workers.config.TokenRefreshConfig?){}[0]
 
     final val checksumAlgorithm // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.checksumAlgorithm|{}checksumAlgorithm[0]
         final fun <get-checksumAlgorithm>(): dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.checksumAlgorithm.<get-checksumAlgorithm>|<get-checksumAlgorithm>(){}[0]
@@ -1805,6 +1864,8 @@ final class dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfi
         final fun <get-expectedChecksum>(): kotlin/String? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.expectedChecksum.<get-expectedChecksum>|<get-expectedChecksum>(){}[0]
     final val headers // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.headers|{}headers[0]
         final fun <get-headers>(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.headers.<get-headers>|<get-headers>(){}[0]
+    final val hmacSigning // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.hmacSigning|{}hmacSigning[0]
+        final fun <get-hmacSigning>(): dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.hmacSigning.<get-hmacSigning>|<get-hmacSigning>(){}[0]
     final val maxBytesPerSecond // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.maxBytesPerSecond|{}maxBytesPerSecond[0]
         final fun <get-maxBytesPerSecond>(): kotlin/Long? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.maxBytesPerSecond.<get-maxBytesPerSecond>|<get-maxBytesPerSecond>(){}[0]
     final val numChunks // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.numChunks|{}numChunks[0]
@@ -1815,10 +1876,14 @@ final class dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfi
         final fun <get-skipExisting>(): kotlin/Boolean // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.skipExisting.<get-skipExisting>|<get-skipExisting>(){}[0]
     final val timeoutMs // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.timeoutMs|{}timeoutMs[0]
         final fun <get-timeoutMs>(): kotlin/Long // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.timeoutMs.<get-timeoutMs>|<get-timeoutMs>(){}[0]
+    final val tokenRefresh // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.tokenRefresh|{}tokenRefresh[0]
+        final fun <get-tokenRefresh>(): dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.tokenRefresh.<get-tokenRefresh>|<get-tokenRefresh>(){}[0]
     final val url // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.url|{}url[0]
         final fun <get-url>(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.url.<get-url>|<get-url>(){}[0]
 
     final fun component1(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.component1|component1(){}[0]
+    final fun component10(): dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.component10|component10(){}[0]
+    final fun component11(): dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.component11|component11(){}[0]
     final fun component2(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.component2|component2(){}[0]
     final fun component3(): kotlin/Int // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.component3|component3(){}[0]
     final fun component4(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.component4|component4(){}[0]
@@ -1827,7 +1892,7 @@ final class dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfi
     final fun component7(): dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.component7|component7(){}[0]
     final fun component8(): kotlin/Boolean // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.component8|component8(){}[0]
     final fun component9(): kotlin/Long? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.component9|component9(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Int = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Long = ..., kotlin/String? = ..., dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm = ..., kotlin/Boolean = ..., kotlin/Long? = ...): dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.copy|copy(kotlin.String;kotlin.String;kotlin.Int;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Long;kotlin.String?;dev.brewkits.kmpworkmanager.workers.config.ChecksumAlgorithm;kotlin.Boolean;kotlin.Long?){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Int = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Long = ..., kotlin/String? = ..., dev.brewkits.kmpworkmanager.workers.config/ChecksumAlgorithm = ..., kotlin/Boolean = ..., kotlin/Long? = ..., dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? = ..., dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? = ...): dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.copy|copy(kotlin.String;kotlin.String;kotlin.Int;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Long;kotlin.String?;dev.brewkits.kmpworkmanager.workers.config.ChecksumAlgorithm;kotlin.Boolean;kotlin.Long?;dev.brewkits.kmpworkmanager.workers.config.HmacSigningConfig?;dev.brewkits.kmpworkmanager.workers.config.TokenRefreshConfig?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfig.toString|toString(){}[0]
@@ -1849,7 +1914,7 @@ final class dev.brewkits.kmpworkmanager.workers.config/ParallelHttpDownloadConfi
 }
 
 final class dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig { // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig|null[0]
-    constructor <init>(kotlin/String, kotlin.collections/List<dev.brewkits.kmpworkmanager.workers.config/ParallelUploadFile>, kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long? = ...) // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.<init>|<init>(kotlin.String;kotlin.collections.List<dev.brewkits.kmpworkmanager.workers.config.ParallelUploadFile>;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long?){}[0]
+    constructor <init>(kotlin/String, kotlin.collections/List<dev.brewkits.kmpworkmanager.workers.config/ParallelUploadFile>, kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long? = ..., dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? = ..., dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? = ...) // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.<init>|<init>(kotlin.String;kotlin.collections.List<dev.brewkits.kmpworkmanager.workers.config.ParallelUploadFile>;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long?;dev.brewkits.kmpworkmanager.workers.config.HmacSigningConfig?;dev.brewkits.kmpworkmanager.workers.config.TokenRefreshConfig?){}[0]
 
     final val fields // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.fields|{}fields[0]
         final fun <get-fields>(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.fields.<get-fields>|<get-fields>(){}[0]
@@ -1857,6 +1922,8 @@ final class dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig 
         final fun <get-files>(): kotlin.collections/List<dev.brewkits.kmpworkmanager.workers.config/ParallelUploadFile> // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.files.<get-files>|<get-files>(){}[0]
     final val headers // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.headers|{}headers[0]
         final fun <get-headers>(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.headers.<get-headers>|<get-headers>(){}[0]
+    final val hmacSigning // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.hmacSigning|{}hmacSigning[0]
+        final fun <get-hmacSigning>(): dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.hmacSigning.<get-hmacSigning>|<get-hmacSigning>(){}[0]
     final val maxBytesPerSecond // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.maxBytesPerSecond|{}maxBytesPerSecond[0]
         final fun <get-maxBytesPerSecond>(): kotlin/Long? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.maxBytesPerSecond.<get-maxBytesPerSecond>|<get-maxBytesPerSecond>(){}[0]
     final val maxConcurrent // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.maxConcurrent|{}maxConcurrent[0]
@@ -1865,10 +1932,13 @@ final class dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig 
         final fun <get-maxRetries>(): kotlin/Int // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.maxRetries.<get-maxRetries>|<get-maxRetries>(){}[0]
     final val timeoutMs // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.timeoutMs|{}timeoutMs[0]
         final fun <get-timeoutMs>(): kotlin/Long // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.timeoutMs.<get-timeoutMs>|<get-timeoutMs>(){}[0]
+    final val tokenRefresh // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.tokenRefresh|{}tokenRefresh[0]
+        final fun <get-tokenRefresh>(): dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.tokenRefresh.<get-tokenRefresh>|<get-tokenRefresh>(){}[0]
     final val url // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.url|{}url[0]
         final fun <get-url>(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.url.<get-url>|<get-url>(){}[0]
 
     final fun component1(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.component1|component1(){}[0]
+    final fun component10(): dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.component10|component10(){}[0]
     final fun component2(): kotlin.collections/List<dev.brewkits.kmpworkmanager.workers.config/ParallelUploadFile> // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.component2|component2(){}[0]
     final fun component3(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.component3|component3(){}[0]
     final fun component4(): kotlin.collections/Map<kotlin/String, kotlin/String>? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.component4|component4(){}[0]
@@ -1876,7 +1946,8 @@ final class dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig 
     final fun component6(): kotlin/Int // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.component6|component6(){}[0]
     final fun component7(): kotlin/Long // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.component7|component7(){}[0]
     final fun component8(): kotlin/Long? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.component8|component8(){}[0]
-    final fun copy(kotlin/String = ..., kotlin.collections/List<dev.brewkits.kmpworkmanager.workers.config/ParallelUploadFile> = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long? = ...): dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.copy|copy(kotlin.String;kotlin.collections.List<dev.brewkits.kmpworkmanager.workers.config.ParallelUploadFile>;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long?){}[0]
+    final fun component9(): dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.component9|component9(){}[0]
+    final fun copy(kotlin/String = ..., kotlin.collections/List<dev.brewkits.kmpworkmanager.workers.config/ParallelUploadFile> = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin.collections/Map<kotlin/String, kotlin/String>? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long? = ..., dev.brewkits.kmpworkmanager.workers.config/HmacSigningConfig? = ..., dev.brewkits.kmpworkmanager.workers.config/TokenRefreshConfig? = ...): dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.copy|copy(kotlin.String;kotlin.collections.List<dev.brewkits.kmpworkmanager.workers.config.ParallelUploadFile>;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.collections.Map<kotlin.String,kotlin.String>?;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long?;dev.brewkits.kmpworkmanager.workers.config.HmacSigningConfig?;dev.brewkits.kmpworkmanager.workers.config.TokenRefreshConfig?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // dev.brewkits.kmpworkmanager.workers.config/ParallelHttpUploadConfig.toString|toString(){}[0]
@@ -2023,6 +2094,41 @@ final class dev.brewkits.kmpworkmanager.workers/CompositeWorkerFactory : dev.bre
     constructor <init>(kotlin/Array<out dev.brewkits.kmpworkmanager.background.domain/WorkerFactory>...) // dev.brewkits.kmpworkmanager.workers/CompositeWorkerFactory.<init>|<init>(kotlin.Array<out|dev.brewkits.kmpworkmanager.background.domain.WorkerFactory>...){}[0]
 
     final fun createWorker(kotlin/String): dev.brewkits.kmpworkmanager.background.domain/Worker? // dev.brewkits.kmpworkmanager.workers/CompositeWorkerFactory.createWorker|createWorker(kotlin.String){}[0]
+}
+
+final class dev.brewkits.kmpworkmanager/IosPendingTransfer { // dev.brewkits.kmpworkmanager/IosPendingTransfer|null[0]
+    final val filePath // dev.brewkits.kmpworkmanager/IosPendingTransfer.filePath|{}filePath[0]
+        final fun <get-filePath>(): kotlin/String // dev.brewkits.kmpworkmanager/IosPendingTransfer.filePath.<get-filePath>|<get-filePath>(){}[0]
+    final val isUpload // dev.brewkits.kmpworkmanager/IosPendingTransfer.isUpload|{}isUpload[0]
+        final fun <get-isUpload>(): kotlin/Boolean // dev.brewkits.kmpworkmanager/IosPendingTransfer.isUpload.<get-isUpload>|<get-isUpload>(){}[0]
+    final val startedAtMs // dev.brewkits.kmpworkmanager/IosPendingTransfer.startedAtMs|{}startedAtMs[0]
+        final fun <get-startedAtMs>(): kotlin/Long // dev.brewkits.kmpworkmanager/IosPendingTransfer.startedAtMs.<get-startedAtMs>|<get-startedAtMs>(){}[0]
+    final val workerName // dev.brewkits.kmpworkmanager/IosPendingTransfer.workerName|{}workerName[0]
+        final fun <get-workerName>(): kotlin/String // dev.brewkits.kmpworkmanager/IosPendingTransfer.workerName.<get-workerName>|<get-workerName>(){}[0]
+}
+
+final class dev.brewkits.kmpworkmanager/IosScheduledTask { // dev.brewkits.kmpworkmanager/IosScheduledTask|null[0]
+    final val deadlineMs // dev.brewkits.kmpworkmanager/IosScheduledTask.deadlineMs|{}deadlineMs[0]
+        final fun <get-deadlineMs>(): kotlin/Long? // dev.brewkits.kmpworkmanager/IosScheduledTask.deadlineMs.<get-deadlineMs>|<get-deadlineMs>(){}[0]
+    final val id // dev.brewkits.kmpworkmanager/IosScheduledTask.id|{}id[0]
+        final fun <get-id>(): kotlin/String // dev.brewkits.kmpworkmanager/IosScheduledTask.id.<get-id>|<get-id>(){}[0]
+    final val inputJson // dev.brewkits.kmpworkmanager/IosScheduledTask.inputJson|{}inputJson[0]
+        final fun <get-inputJson>(): kotlin/String? // dev.brewkits.kmpworkmanager/IosScheduledTask.inputJson.<get-inputJson>|<get-inputJson>(){}[0]
+    final val isPeriodic // dev.brewkits.kmpworkmanager/IosScheduledTask.isPeriodic|{}isPeriodic[0]
+        final fun <get-isPeriodic>(): kotlin/Boolean // dev.brewkits.kmpworkmanager/IosScheduledTask.isPeriodic.<get-isPeriodic>|<get-isPeriodic>(){}[0]
+    final val tags // dev.brewkits.kmpworkmanager/IosScheduledTask.tags|{}tags[0]
+        final fun <get-tags>(): kotlin.collections/Set<kotlin/String> // dev.brewkits.kmpworkmanager/IosScheduledTask.tags.<get-tags>|<get-tags>(){}[0]
+    final val workerClassName // dev.brewkits.kmpworkmanager/IosScheduledTask.workerClassName|{}workerClassName[0]
+        final fun <get-workerClassName>(): kotlin/String // dev.brewkits.kmpworkmanager/IosScheduledTask.workerClassName.<get-workerClassName>|<get-workerClassName>(){}[0]
+}
+
+final class dev.brewkits.kmpworkmanager/IosSharedTaskReader { // dev.brewkits.kmpworkmanager/IosSharedTaskReader|null[0]
+    final fun pendingTransfers(): kotlin.collections/List<dev.brewkits.kmpworkmanager/IosPendingTransfer> // dev.brewkits.kmpworkmanager/IosSharedTaskReader.pendingTransfers|pendingTransfers(){}[0]
+    final fun scheduledTasks(): kotlin.collections/List<dev.brewkits.kmpworkmanager/IosScheduledTask> // dev.brewkits.kmpworkmanager/IosSharedTaskReader.scheduledTasks|scheduledTasks(){}[0]
+
+    final object Companion { // dev.brewkits.kmpworkmanager/IosSharedTaskReader.Companion|null[0]
+        final fun open(kotlin/String): dev.brewkits.kmpworkmanager/IosSharedTaskReader? // dev.brewkits.kmpworkmanager/IosSharedTaskReader.Companion.open|open(kotlin.String){}[0]
+    }
 }
 
 final class dev.brewkits.kmpworkmanager/KmpWorkManagerConfig { // dev.brewkits.kmpworkmanager/KmpWorkManagerConfig|null[0]
@@ -2282,6 +2388,10 @@ final object dev.brewkits.kmpworkmanager.utils/Logger { // dev.brewkits.kmpworkm
 }
 
 final object dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager { // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager|null[0]
+    final var serverTrustGate // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager.serverTrustGate|{}serverTrustGate[0]
+        final fun <get-serverTrustGate>(): dev.brewkits.kmpworkmanager.workers.builtins/IosServerTrustGate? // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager.serverTrustGate.<get-serverTrustGate>|<get-serverTrustGate>(){}[0]
+        final fun <set-serverTrustGate>(dev.brewkits.kmpworkmanager.workers.builtins/IosServerTrustGate?) // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager.serverTrustGate.<set-serverTrustGate>|<set-serverTrustGate>(dev.brewkits.kmpworkmanager.workers.builtins.IosServerTrustGate?){}[0]
+
     final fun handleBackgroundEvents(kotlin/String, kotlin/Function0<kotlin/Unit>) // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager.handleBackgroundEvents|handleBackgroundEvents(kotlin.String;kotlin.Function0<kotlin.Unit>){}[0]
     final suspend fun enqueueDownload(kotlin/String, dev.brewkits.kmpworkmanager.workers.config/IosBackgroundDownloadConfig): platform.Foundation/NSURLSessionDownloadTask // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager.enqueueDownload|enqueueDownload(kotlin.String;dev.brewkits.kmpworkmanager.workers.config.IosBackgroundDownloadConfig){}[0]
     final suspend fun enqueueUpload(kotlin/String, dev.brewkits.kmpworkmanager.workers.config/IosBackgroundUploadConfig): platform.Foundation/NSURLSessionUploadTask // dev.brewkits.kmpworkmanager.workers.builtins/IosBackgroundUrlSessionManager.enqueueUpload|enqueueUpload(kotlin.String;dev.brewkits.kmpworkmanager.workers.config.IosBackgroundUploadConfig){}[0]
@@ -2322,6 +2432,7 @@ final val dev.brewkits.kmpworkmanager.background.domain/kind // dev.brewkits.kmp
 final val dev.brewkits.kmpworkmanager.utils/platformFileSystem // dev.brewkits.kmpworkmanager.utils/platformFileSystem|{}platformFileSystem[0]
     final fun <get-platformFileSystem>(): okio/FileSystem // dev.brewkits.kmpworkmanager.utils/platformFileSystem.<get-platformFileSystem>|<get-platformFileSystem>(){}[0]
 
+final fun (dev.brewkits.kmpworkmanager.background.domain/TaskRequest).dev.brewkits.kmpworkmanager.background.domain/withProfile(dev.brewkits.kmpworkmanager.background.domain/TaskQoSProfile): dev.brewkits.kmpworkmanager.background.domain/TaskRequest // dev.brewkits.kmpworkmanager.background.domain/withProfile|withProfile@dev.brewkits.kmpworkmanager.background.domain.TaskRequest(dev.brewkits.kmpworkmanager.background.domain.TaskQoSProfile){}[0]
 final fun (kotlin/ByteArray).dev.brewkits.kmpworkmanager.utils/crc32(): kotlin/UInt // dev.brewkits.kmpworkmanager.utils/crc32|crc32@kotlin.ByteArray(){}[0]
 final fun (kotlin/ByteArray).dev.brewkits.kmpworkmanager.utils/verifyCrc32(kotlin/UInt): kotlin/Boolean // dev.brewkits.kmpworkmanager.utils/verifyCrc32|verifyCrc32@kotlin.ByteArray(kotlin.UInt){}[0]
 final fun (kotlin/String).dev.brewkits.kmpworkmanager.utils/crc32(): kotlin/UInt // dev.brewkits.kmpworkmanager.utils/crc32|crc32@kotlin.String(){}[0]

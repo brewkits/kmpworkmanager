@@ -9,7 +9,11 @@ import dev.brewkits.kmpworkmanager.workers.config.CompressionLevel
 import dev.brewkits.kmpworkmanager.workers.config.FileCompressionConfig
 import dev.brewkits.kmpworkmanager.workers.utils.SecurityValidator
 import kotlinx.cinterop.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import platform.Foundation.NSFileManager
 import platform.posix.*
 import platform.zlib.*
@@ -72,33 +76,50 @@ internal actual suspend fun platformCompress(config: FileCompressionConfig): Wor
         )
     }
 
+    fileManager.createDirectoryAtPath(
+        config.outputPath.substringBeforeLast('/'),
+        withIntermediateDirectories = true,
+        attributes = null,
+        error = null
+    )
+    val unsafe = unsafeCompressionPaths(resolved(config.inputPath), resolved(config.outputPath), config.deleteOriginal)
+    if (unsafe != null) return WorkerResult.Failure(unsafe)
+
     return withContext(AppDispatchers.IO) {
         try {
-            val originalSize = fileManager.attributesOfItemAtPath(config.inputPath, null)
-                ?.get("NSFileSize") as? Long ?: 0L
-
-            // Remove existing output file atomically before writing
-            if (fileManager.fileExistsAtPath(config.outputPath)) {
-                fileManager.removeItemAtPath(config.outputPath, null)
+            val partial = partialArchivePath(config.outputPath)
+            val sizes = try {
+                writeArchive(config, partial, checkActive = { ensureActive() }).also {
+                    // Atomic, and only now: an earlier archive stays until the new one is complete.
+                    if (rename(partial, config.outputPath) != 0) fail("Cannot write ${config.outputPath}")
+                }
+            } finally {
+                remove(partial) // Already renamed, unless something went wrong.
             }
-
-            val compressedSize = compressToPkZip(
-                inputPath = config.inputPath,
-                outputPath = config.outputPath,
-                level = config.level,
-                excludePatterns = config.excludePatterns
-            )
 
             if (config.deleteOriginal) {
-                fileManager.removeItemAtPath(config.inputPath, null)
-                Logger.i("FileCompressionWorker", "Deleted original: ${config.inputPath}")
+                if (fileManager.removeItemAtPath(config.inputPath, null)) {
+                    Logger.i("FileCompressionWorker", "Deleted original: ${config.inputPath}")
+                } else {
+                    Logger.w("FileCompressionWorker", "Failed to delete original: ${config.inputPath}")
+                }
             }
 
-            val ratio = if (originalSize > 0) (compressedSize * 100.0 / originalSize).toInt() else 0
+            val ratio = if (sizes.original > 0) (sizes.compressed * 100.0 / sizes.original).toInt() else 0
             WorkerResult.Success(
-                message = "Compressed ${formatBytes(originalSize)} → ${formatBytes(compressedSize)} " +
-                    "($ratio% of original). Output: ${config.outputPath}"
+                message = "Compressed ${SecurityValidator.formatByteSize(sizes.original)} → " +
+                    "${SecurityValidator.formatByteSize(sizes.compressed)} ($ratio% of original). " +
+                    "Output: ${config.outputPath}",
+                data = buildJsonObject {
+                    put("originalSize", sizes.original)
+                    put("compressedSize", sizes.compressed)
+                    put("compressionRatio", ratio)
+                    put("outputPath", config.outputPath)
+                    put("deletedOriginal", config.deleteOriginal)
+                }
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: ZipException) {
             Logger.e("FileCompressionWorker", "ZIP compression failed: ${e.message}")
             WorkerResult.Failure("ZIP compression failed: ${e.message}")
@@ -109,235 +130,238 @@ internal actual suspend fun platformCompress(config: FileCompressionConfig): Wor
     }
 }
 
-/** Thrown when zlib reports an error condition. */
+/** Thrown when the archive cannot be written. */
 private class ZipException(msg: String) : Exception(msg)
 
-/**
- * Writes a single-file PKZIP archive to [outputPath] using [platform.zlib] DEFLATE.
- * Returns the number of compressed bytes written (PKZIP file size).
- *
- * The PKZIP format for a single-entry archive:
- *  ┌─────────────────────────────────────┐
- *  │ Local File Header (30 + fnLen bytes)│
- *  │ Compressed data (DEFLATE stream)   │
- *  │ Central Directory Entry (46+fnLen) │
- *  │ End of Central Directory (22 bytes)│
- *  └─────────────────────────────────────┘
- *
- * File writes are done through POSIX `fopen`/`fwrite`/`fclose` to avoid pulling
- * in Foundation and to keep the implementation testable without a host app.
- */
-@OptIn(ExperimentalForeignApi::class)
-private fun compressToPkZip(
-    inputPath: String,
-    outputPath: String,
-    level: CompressionLevel,
-    excludePatterns: List<String>?
-): Long {
-    val fileName = inputPath.substringAfterLast('/')
+private fun fail(message: String): Nothing = throw ZipException(message)
 
-    // Skip if excluded
-    if (excludePatterns != null) {
-        for (pattern in excludePatterns) {
-            if (matchesGlob(fileName, pattern)) {
-                throw ZipException("File '$fileName' excluded by pattern '$pattern'")
+private class ArchiveSizes(val original: Long, val compressed: Long)
+
+/** The absolute path without symlinks; [path] itself need not exist, but its folder must. */
+private fun resolved(path: String): String = memScoped {
+    val buffer = allocArray<ByteVar>(PATH_MAX)
+    realpath(path, buffer)?.toKString()
+        ?: realpath(path.substringBeforeLast('/').ifEmpty { "/" }, buffer)?.let {
+            it.toKString().trimEnd('/') + "/" + path.substringAfterLast('/')
+        }
+        ?: path
+}
+
+private fun writeArchive(config: FileCompressionConfig, target: String, checkActive: () -> Unit): ArchiveSizes {
+    val file = fopen(target, "wb") ?: fail("Cannot open output file: $target")
+    var open = true
+    try {
+        val writer = ZipWriter(file, config.level, checkActive)
+        val archive = setOf(resolved(config.outputPath), resolved(target))
+        val name = config.inputPath.trimEnd('/').substringAfterLast('/')
+        if (isDirectory(config.inputPath)) {
+            addFolder(writer, config.inputPath.trimEnd('/'), name) {
+                isExcluded(it.substringAfterLast('/'), config.excludePatterns) || resolved(it) in archive
             }
+        } else {
+            if (isExcluded(name, config.excludePatterns)) fail("File '$name' is excluded by a pattern")
+            writer.addFile(config.inputPath, name)
+        }
+        val size = writer.finish()
+        open = false
+        // fclose writes what is still buffered, so a full disk can show only here.
+        if (fclose(file) != 0) fail("Cannot finish the archive, errno $errno")
+        return ArchiveSizes(writer.originalSize, size)
+    } finally {
+        if (open) fclose(file)
+    }
+}
+
+private fun isDirectory(path: String): Boolean = memScoped {
+    val isDir = alloc<BooleanVar>()
+    NSFileManager.defaultManager.fileExistsAtPath(path, isDir.ptr) && isDir.value
+}
+
+/** Same entry names as on Android: relative to the folder's parent, so they start with the folder's own name. */
+private fun addFolder(writer: ZipWriter, path: String, entryName: String, skip: (String) -> Boolean) {
+    val children = NSFileManager.defaultManager.contentsOfDirectoryAtPath(path, null)
+        ?: fail("Cannot read folder $path")
+    for (child in children.map { it as String }.sorted()) {
+        val childPath = "$path/$child"
+        when {
+            skip(childPath) -> Logger.d("FileCompressionWorker", "Excluded: $entryName/$child")
+            isDirectory(childPath) -> addFolder(writer, childPath, "$entryName/$child", skip)
+            else -> writer.addFile(childPath, "$entryName/$child")
         }
     }
+}
 
-    val zlibLevel = when (level) {
+/**
+ * Writes a PKZIP archive to [file], one 64 KiB chunk at a time:
+ *
+ * ```
+ * local header, name, DEFLATE data   (for each file)
+ * central directory record, name     (for each file)
+ * end of central directory
+ * ```
+ *
+ * Every write is checked: on a full disk `fwrite` fails without any exception, and the caller would
+ * go on to delete the input. No ZIP64, so what does not fit in the 32-bit fields is refused.
+ */
+private class ZipWriter(
+    private val file: CPointer<FILE>,
+    level: CompressionLevel,
+    private val checkActive: () -> Unit
+) {
+    private class Entry(
+        val name: ByteArray,
+        val time: UInt,
+        val crc: UInt,
+        val compressed: Long,
+        val size: Long,
+        val offset: Long
+    )
+
+    private val zlibLevel = when (level) {
         CompressionLevel.LOW -> Z_BEST_SPEED
         CompressionLevel.MEDIUM -> Z_DEFAULT_COMPRESSION
         CompressionLevel.HIGH -> Z_BEST_COMPRESSION
     }
+    private val entries = mutableListOf<Entry>()
+    private var position = 0L
 
-    // CHUNK size for streaming — 64 KiB keeps RAM footprint flat
-    val CHUNK = 65536
+    var originalSize = 0L
+        private set
 
-    return memScoped {
-        // ── Open input file ────────────────────────────────────────────────────
-        val inFile = fopen(inputPath, "rb")
-            ?: throw ZipException("Cannot open input file: $inputPath")
+    fun addFile(path: String, entryName: String) {
+        val name = entryName.encodeToByteArray()
+        if (name.size > MAX_16 || entries.size == MAX_16) fail("Too many files, or name too long: $path")
+        val input = fopen(path, "rb") ?: fail("Cannot open input file: $path")
         try {
-            // ── Compute original CRC32 and uncompressed size (need both for PKZIP) ─
-            var crc = crc32(0u.convert(), null, 0u).convert<ULong>()
-            var uncompressedSize = 0L
-            val crcBuf = allocArray<ByteVar>(CHUNK)
-            while (true) {
-                val n = fread(crcBuf, 1u, CHUNK.toULong(), inFile)
-                if (n == 0uL) break
-                crc = crc32(crc.convert(), crcBuf.reinterpret(), n.convert()).convert()
-                uncompressedSize += n.toLong()
+            val start = position
+            val time = dosTime(path)
+            write(LittleEndian(LOCAL_HEADER_SIZE).int(0x04034b50u).header(time, 0u, 0L, 0L, name.size).bytes)
+            write(name)
+
+            var crc = 0u
+            var size = 0L
+            val dataStart = position
+            deflate(input, path) { chunk, length ->
+                crc = crc32(crc.convert(), chunk.reinterpret(), length.convert()).convert()
+                size += length
             }
-            rewind(inFile) // Reset for second pass (compression)
+            val entry = Entry(name, time, crc, position - dataStart, size, start)
+            if (position > MAX_32 || size > MAX_32) fail("Files over 4 GB are not supported: $path")
 
-            // ── Open output file ───────────────────────────────────────────────
-            val outFile = fopen(outputPath, "wb")
-                ?: throw ZipException("Cannot open output file: $outputPath")
-            try {
-                // ── Write Local File Header (Signature 0x04034b50) ─────────────
-                // Fields: PK\x03\x04, version needed (20 = 2.0), flags, method (8=DEFLATE),
-                //         mtime, mdate, crc32, compressed size (0 = unknown yet), uncompressed size,
-                //         filename length, extra field length
-                val fnBytes = fileName.encodeToByteArray()
-                val fnLen = fnBytes.size.toUShort()
+            // CRC and sizes are known only now: put them into the local header.
+            if (fseek(file, start + CRC_OFFSET, SEEK_SET) != 0) fail("Seek failed, errno $errno")
+            write(LittleEndian(12).int(crc).int(entry.compressed.toUInt()).int(size.toUInt()).bytes)
+            position -= 12
+            if (fseek(file, 0, SEEK_END) != 0) fail("Seek failed, errno $errno")
 
-                writeUInt32LE(outFile, 0x04034b50u) // Local file header signature
-                writeUInt16LE(outFile, 20u)          // Version needed (2.0)
-                writeUInt16LE(outFile, 0u)           // General purpose bit flag
-                writeUInt16LE(outFile, 8u)           // Compression method (DEFLATE)
-                writeUInt16LE(outFile, 0u)           // Last mod time (0 = no time)
-                writeUInt16LE(outFile, 0u)           // Last mod date
-                writeUInt32LE(outFile, crc.toUInt()) // CRC-32
-                writeUInt32LE(outFile, 0u)           // Compressed size (placeholder)
-                writeUInt32LE(outFile, uncompressedSize.toUInt()) // Uncompressed size
-                writeUInt16LE(outFile, fnLen)        // File name length
-                writeUInt16LE(outFile, 0u)           // Extra field length
-                // File name
-                fnBytes.usePinned { pin ->
-                    fwrite(pin.addressOf(0), 1u, fnLen.toULong(), outFile)
-                }
+            entries += entry
+            originalSize += size
+        } finally {
+            fclose(input)
+        }
+    }
 
-                // ── Compress via zlib deflate into output ──────────────────────
-                val localHeaderSize = 30L + fnLen.toLong()
-                val compressedStart = localHeaderSize
-                var compressedSize = 0L
+    /** Returns the size of the archive. */
+    fun finish(): Long {
+        val directory = position
+        for (e in entries) {
+            write(
+                LittleEndian(CENTRAL_RECORD_SIZE).int(0x02014b50u).short(VERSION)
+                    .header(e.time, e.crc, e.compressed, e.size, e.name.size)
+                    .short(0).short(0).short(0).int(0u) // comment, disk, attributes
+                    .int(e.offset.toUInt()).bytes
+            )
+            write(e.name)
+        }
+        if (position > MAX_32) fail("Archives over 4 GB are not supported")
+        write(
+            LittleEndian(END_RECORD_SIZE).int(0x06054b50u).short(0).short(0)
+                .short(entries.size).short(entries.size)
+                .int((position - directory).toUInt()).int(directory.toUInt()).short(0).bytes
+        )
+        return position
+    }
 
-                val zstream = alloc<z_stream>()
-                zstream.zalloc = null
-                zstream.zfree = null
-                zstream.opaque = null
+    /** The fields that the local header and the central directory have in common. */
+    private fun LittleEndian.header(time: UInt, crc: UInt, compressed: Long, size: Long, nameLength: Int) =
+        short(VERSION).short(UTF8_NAME).short(Z_DEFLATED).int(time)
+            .int(crc).int(compressed.toUInt()).int(size.toUInt()).short(nameLength).short(0)
 
-                // -15 = raw deflate (no zlib wrapper) — PKZIP uses raw deflate
-                val initRet = deflateInit2(
-                    zstream.ptr, zlibLevel,
-                    Z_DEFLATED, -15,
-                    MAX_MEM_LEVEL, Z_DEFAULT_STRATEGY
-                )
-                if (initRet != Z_OK) throw ZipException("deflateInit2 failed: $initRet")
-
-                try {
-                    val inBuf = allocArray<ByteVar>(CHUNK)
-                    val outBuf = allocArray<ByteVar>(CHUNK)
-                    var flush = Z_NO_FLUSH
-
-                    while (flush != Z_FINISH) {
-                        val nRead = fread(inBuf, 1u, CHUNK.toULong(), inFile)
-                        flush = if (nRead < CHUNK.toULong()) Z_FINISH else Z_NO_FLUSH
-
-                        zstream.avail_in = nRead.convert()
-                        zstream.next_in = inBuf.reinterpret()
-
-                        do {
-                            zstream.avail_out = CHUNK.toUInt()
-                            zstream.next_out = outBuf.reinterpret()
-
-                            val deflateRet = deflate(zstream.ptr, flush)
-                            if (deflateRet == Z_STREAM_ERROR) {
-                                throw ZipException("deflate returned Z_STREAM_ERROR")
-                            }
-
-                            val have = (CHUNK - zstream.avail_out.toInt()).toULong()
-                            if (have > 0u) {
-                                fwrite(outBuf, 1u, have, outFile)
-                                compressedSize += have.toLong()
-                            }
-                        } while (zstream.avail_out == 0u)
-                    }
-                } finally {
-                    deflateEnd(zstream.ptr)
-                }
-
-                // ── Back-patch compressed size in Local File Header ────────────
-                // Seek back to offset 18 (after sig + version + flags + method + mtime + mdate + crc32)
-                fseek(outFile, (localHeaderSize - 12).toLong(), SEEK_SET)
-                writeUInt32LE(outFile, crc.toUInt())              // Re-write CRC
-                writeUInt32LE(outFile, compressedSize.toUInt())  // Now we know compressed size
-                fseek(outFile, 0, SEEK_END) // Seek back to end for Central Directory
-
-                val centralDirOffset = localHeaderSize + compressedSize
-
-                // ── Central Directory Entry (0x02014b50) ───────────────────────
-                writeUInt32LE(outFile, 0x02014b50u) // Central directory signature
-                writeUInt16LE(outFile, 20u)          // Version made by (2.0)
-                writeUInt16LE(outFile, 20u)          // Version needed (2.0)
-                writeUInt16LE(outFile, 0u)           // General purpose bit flag
-                writeUInt16LE(outFile, 8u)           // Compression method (DEFLATE)
-                writeUInt16LE(outFile, 0u)           // Last mod time
-                writeUInt16LE(outFile, 0u)           // Last mod date
-                writeUInt32LE(outFile, crc.toUInt()) // CRC-32
-                writeUInt32LE(outFile, compressedSize.toUInt())       // Compressed size
-                writeUInt32LE(outFile, uncompressedSize.toUInt())     // Uncompressed size
-                writeUInt16LE(outFile, fnLen)        // Filename length
-                writeUInt16LE(outFile, 0u)           // Extra field length
-                writeUInt16LE(outFile, 0u)           // File comment length
-                writeUInt16LE(outFile, 0u)           // Disk number start
-                writeUInt16LE(outFile, 0u)           // Internal file attributes
-                writeUInt32LE(outFile, 0u)           // External file attributes
-                writeUInt32LE(outFile, 0u)           // Local header relative offset
-                // Filename
-                fnBytes.usePinned { pin ->
-                    fwrite(pin.addressOf(0), 1u, fnLen.toULong(), outFile)
-                }
-
-                val centralDirSize = 46L + fnLen.toLong()
-
-                // ── End of Central Directory Record (0x06054b50) ──────────────
-                writeUInt32LE(outFile, 0x06054b50u)  // EOCD signature
-                writeUInt16LE(outFile, 0u)           // Disk number
-                writeUInt16LE(outFile, 0u)           // Disk with start of central dir
-                writeUInt16LE(outFile, 1u)           // Entries on this disk
-                writeUInt16LE(outFile, 1u)           // Total entries
-                writeUInt32LE(outFile, centralDirSize.toUInt()) // Central dir size
-                writeUInt32LE(outFile, centralDirOffset.toUInt()) // Central dir offset
-                writeUInt16LE(outFile, 0u)           // Comment length
-
-                val totalSize = centralDirOffset + centralDirSize + 22L
-                totalSize
-            } finally {
-                fclose(outFile)
+    private fun deflate(input: CPointer<FILE>, path: String, onRead: (CPointer<ByteVar>, Int) -> Unit) = memScoped {
+        val stream = alloc<z_stream>()
+        stream.zalloc = null
+        stream.zfree = null
+        stream.opaque = null
+        // -15: raw DEFLATE without a zlib wrapper, as ZIP needs it.
+        val init = deflateInit2(stream.ptr, zlibLevel, Z_DEFLATED, -15, MAX_MEM_LEVEL, Z_DEFAULT_STRATEGY)
+        if (init != Z_OK) fail("deflateInit2 failed: $init")
+        try {
+            val inBuffer = allocArray<ByteVar>(CHUNK)
+            val outBuffer = allocArray<ByteVar>(CHUNK)
+            var flush = Z_NO_FLUSH
+            while (flush != Z_FINISH) {
+                checkActive()
+                val length = fread(inBuffer, 1u, CHUNK.convert(), input).toInt()
+                if (ferror(input) != 0) fail("Cannot read $path, errno $errno")
+                if (length > 0) onRead(inBuffer, length)
+                flush = if (feof(input) != 0) Z_FINISH else Z_NO_FLUSH
+                stream.avail_in = length.convert()
+                stream.next_in = inBuffer.reinterpret()
+                do {
+                    stream.avail_out = CHUNK.convert()
+                    stream.next_out = outBuffer.reinterpret()
+                    if (deflate(stream.ptr, flush) == Z_STREAM_ERROR) fail("deflate failed")
+                    write(outBuffer, CHUNK - stream.avail_out.toInt())
+                } while (stream.avail_out == 0u)
             }
         } finally {
-            fclose(inFile)
+            deflateEnd(stream.ptr)
         }
+    }
+
+    private fun write(bytes: ByteArray) = bytes.usePinned { write(it.addressOf(0), bytes.size) }
+
+    private fun write(from: CPointer<ByteVar>, length: Int) {
+        if (fwrite(from, 1u, length.convert(), file).toInt() != length) {
+            fail("Cannot write the archive, errno $errno")
+        }
+        position += length
+    }
+
+    /** MS-DOS date and time of the last change: two-second steps, 1980 at the earliest. */
+    private fun dosTime(path: String): UInt = memScoped {
+        val info = alloc<stat>()
+        val local = alloc<tm>()
+        if (stat(path, info.ptr) != 0) return@memScoped DOS_EPOCH
+        val changed = alloc<time_tVar>().apply { value = info.st_mtimespec.tv_sec }
+        if (localtime_r(changed.ptr, local.ptr) == null || local.tm_year < 80) return@memScoped DOS_EPOCH
+        val date = ((local.tm_year - 80) shl 9) or ((local.tm_mon + 1) shl 5) or local.tm_mday
+        val time = (local.tm_hour shl 11) or (local.tm_min shl 5) or (local.tm_sec / 2)
+        (date.toUInt() shl 16) or time.toUInt()
+    }
+
+    private companion object {
+        const val CHUNK = 65536
+        const val MAX_16 = 0xFFFF
+        const val MAX_32 = 0xFFFFFFFFL
+        const val LOCAL_HEADER_SIZE = 30
+        const val CENTRAL_RECORD_SIZE = 46
+        const val END_RECORD_SIZE = 22
+        const val CRC_OFFSET = 14L
+        const val VERSION = 20
+        const val UTF8_NAME = 1 shl 11
+        const val DOS_EPOCH = 0x00210000u // 1 January 1980
     }
 }
 
-// ── POSIX/C low-level write helpers ──────────────────────────────────────────
+private class LittleEndian(size: Int) {
+    val bytes = ByteArray(size)
+    private var next = 0
 
-@OptIn(ExperimentalForeignApi::class)
-private fun MemScope.writeUInt32LE(file: CPointer<FILE>, value: UInt) {
-    val buf = allocArray<ByteVar>(4)
-    buf[0] = (value and 0xFFu).toByte()
-    buf[1] = ((value shr 8) and 0xFFu).toByte()
-    buf[2] = ((value shr 16) and 0xFFu).toByte()
-    buf[3] = ((value shr 24) and 0xFFu).toByte()
-    fwrite(buf, 1u, 4u, file)
-}
+    fun short(value: Int) = put(value.toUInt(), 2)
+    fun int(value: UInt) = put(value, 4)
 
-@OptIn(ExperimentalForeignApi::class)
-private fun MemScope.writeUInt16LE(file: CPointer<FILE>, value: UShort) {
-    val buf = allocArray<ByteVar>(2)
-    buf[0] = (value.toUInt() and 0xFFu).toByte()
-    buf[1] = ((value.toUInt() shr 8) and 0xFFu).toByte()
-    fwrite(buf, 1u, 2u, file)
-}
-
-/**
- * Simple glob-style pattern matcher supporting `*` (matches anything) and `?` (matches one char).
- */
-private fun matchesGlob(name: String, pattern: String): Boolean {
-    if (pattern == "*") return true
-    if ('*' !in pattern && '?' !in pattern) return name.equals(pattern, ignoreCase = true)
-    val regex = "^" + Regex.escape(pattern)
-        .replace("\\*", ".*")
-        .replace("\\?", ".") + "$"
-    return Regex(regex, RegexOption.IGNORE_CASE).matches(name)
-}
-
-private fun formatBytes(bytes: Long): String = when {
-    bytes >= 1_073_741_824L -> "${(bytes / 1_073_741_824.0 * 100).toLong() / 100.0} GB"
-    bytes >= 1_048_576L     -> "${(bytes / 1_048_576.0 * 100).toLong() / 100.0} MB"
-    bytes >= 1_024L         -> "${(bytes / 1_024.0 * 100).toLong() / 100.0} KB"
-    else                    -> "$bytes B"
+    private fun put(value: UInt, count: Int) = apply {
+        repeat(count) { bytes[next++] = (value shr (8 * it)).toByte() }
+    }
 }

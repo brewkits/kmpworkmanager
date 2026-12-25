@@ -25,7 +25,7 @@ class WorkerProcessor(
 ) : SymbolProcessor {
 
     override fun process(resolver: Resolver): List<KSAnnotated> {
-        logger.warn("WorkerProcessor KSP is executing. Finding symbols...")
+        logger.info("WorkerProcessor KSP is executing. Finding symbols...")
         val workerSymbols = resolver
             .getSymbolsWithAnnotation("dev.brewkits.kmpworkmanager.annotations.Worker")
             .filterIsInstance<KSClassDeclaration>()
@@ -79,7 +79,8 @@ class WorkerProcessor(
                 name = workerName,
                 className = classDecl.toClassName(),
                 bgTaskId = bgTaskId,
-                aliases = aliases
+                aliases = aliases,
+                file = classDecl.containingFile
             )
 
             when {
@@ -209,12 +210,7 @@ class WorkerProcessor(
             )
             .build()
 
-        // Dependencies(aggregating = true): this factory is built from ALL @Worker-annotated
-        // classes across the entire module. Any source change — adding, removing, or renaming
-        // a @Worker class — must trigger regeneration. Using false (isolated) would tell KSP
-        // this output depends only on one file, so adding a @Worker in a new file would leave
-        // the factory stale and cause "worker not found" failures at runtime.
-        fileSpec.writeTo(codeGenerator, Dependencies(aggregating = true))
+        fileSpec.writeTo(codeGenerator, dependenciesOf(workers))
         logger.info("Generated: $packageName.AndroidWorkerFactoryGenerated")
     }
 
@@ -322,17 +318,21 @@ class WorkerProcessor(
             .addType(typeBuilder.build())
             .build()
 
-        // Dependencies(aggregating = true): this factory is built from ALL @Worker-annotated
-        // classes across the entire module. Any source change — adding, removing, or renaming
-        // a @Worker class — must trigger regeneration. Using false (isolated) would tell KSP
-        // this output depends only on one file, so adding a @Worker in a new file would leave
-        // the factory stale and cause "worker not found" failures at runtime.
-        fileSpec.writeTo(codeGenerator, Dependencies(aggregating = true))
+        fileSpec.writeTo(codeGenerator, dependenciesOf(workers))
         logger.info(
             "Generated: $packageName.IosWorkerFactoryGenerated " +
                 "(${if (hasBgTaskIds) "with BgTaskIdProvider: $requiredIds" else "no bgTaskIds"})"
         )
     }
+
+    /**
+     * The factory is made from all workers, so a change of one concerns the others (`aggregating`). In an
+     * incremental build, KSP shows the processor only the files that changed and those named here. Without
+     * them, the factory lost every worker that was not in a changed file.
+     */
+    @Suppress("SpreadOperator") // KSP has no other way.
+    private fun dependenciesOf(workers: List<WorkerInfo>) =
+        Dependencies(aggregating = true, *workers.mapNotNull { it.file }.distinct().toTypedArray())
 
     companion object {
         private val AUTO_GENERATED_HEADER = """
@@ -371,5 +371,6 @@ internal data class WorkerInfo(
     val name: String,
     val className: ClassName,
     val bgTaskId: String,
-    val aliases: List<String> = emptyList()
+    val aliases: List<String> = emptyList(),
+    val file: KSFile? = null
 )

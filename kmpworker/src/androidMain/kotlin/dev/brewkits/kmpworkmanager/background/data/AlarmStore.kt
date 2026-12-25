@@ -1,8 +1,14 @@
 package dev.brewkits.kmpworkmanager.background.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -20,7 +26,7 @@ import org.json.JSONObject
  * kmp_alarm_{id} = {"id":"...", "atMs":1234567890, "worker":"com.example.MyWorker", "json":"..."}
  * ```
  * The `json` field holds the original full input JSON (not an overflow file path), so the
- * content survives reboots even if cacheDir files are cleared.
+ * content survives reboots.
  *
  * **Callers:**
  * - [NativeTaskScheduler.scheduleExactAlarm] — saves metadata after successful scheduling
@@ -36,8 +42,44 @@ internal object AlarmStore {
         val id: String,
         val atEpochMillis: Long,
         val workerClassName: String,
-        val inputJson: String?
+        val inputJson: String?,
+        val tags: Set<String> = emptySet(),
+        /** The receiver that the alarm goes to. `null` if an earlier version stored the alarm. */
+        val receiverClassName: String? = null
     )
+
+    private fun parse(value: Any?): AlarmMetadata? = runCatching {
+        val json = JSONObject(value as String)
+        AlarmMetadata(
+            id = json.getString("id"),
+            atEpochMillis = json.getLong("atMs"),
+            workerClassName = json.getString("worker"),
+            inputJson = if (json.has("json")) json.getString("json") else null,
+            tags = json.optJSONArray("tags")
+                ?.let { array -> List(array.length()) { array.getString(it) }.toSet() }
+                .orEmpty(),
+            receiverClassName = if (json.has("receiver")) json.getString("receiver") else null
+        )
+    }.getOrNull()
+
+    /** All alarms, also those that are over but did not finish. */
+    fun all(context: Context): List<AlarmMetadata> =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).all
+            .filterKeys { it.startsWith(KEY_PREFIX) }.values.mapNotNull(::parse)
+
+    fun find(context: Context, id: String): AlarmMetadata? =
+        parse(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_PREFIX + id, null))
+
+    /** The alarm of [id], now and after each change. */
+    fun observe(context: Context, id: String): Flow<AlarmMetadata?> = callbackFlow {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == KEY_PREFIX + id) trySend(find(context, id))
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        trySend(find(context, id))
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.conflate()
 
     fun save(context: Context, metadata: AlarmMetadata) {
         try {
@@ -47,12 +89,20 @@ internal object AlarmStore {
                 put("atMs", metadata.atEpochMillis)
                 put("worker", metadata.workerClassName)
                 if (metadata.inputJson != null) put("json", metadata.inputJson)
+                if (metadata.tags.isNotEmpty()) put("tags", JSONArray(metadata.tags))
+                if (metadata.receiverClassName != null) put("receiver", metadata.receiverClassName)
             }
             prefs.edit().putString(KEY_PREFIX + metadata.id, json.toString()).apply()
             Logger.d(LogTags.ALARM, "Saved alarm metadata for '${metadata.id}' (fire at ${metadata.atEpochMillis}ms)")
         } catch (e: Exception) {
             Logger.e(LogTags.ALARM, "Failed to persist alarm metadata for '${metadata.id}'", e)
         }
+    }
+
+    /** After an alarm has done its work. If the worker scheduled the same id again, that alarm stays. */
+    fun removeFired(context: Context, id: String) {
+        val alarm = find(context, id)
+        if (alarm == null || alarm.atEpochMillis <= System.currentTimeMillis()) remove(context, id)
     }
 
     fun remove(context: Context, id: String) {
@@ -111,36 +161,14 @@ internal object AlarmStore {
         }
 
         // 2. Prune orphaned overflow files in cacheDir.
-        // These are kmp_input_*.json files left behind when the process was killed before
-        // the worker could call overflowFilePath?.delete() in its finally block.
-        try {
-            val cacheDir = context.cacheDir
-            val zombies = cacheDir.listFiles { file ->
-                file.name.startsWith("kmp_input_") &&
-                    file.name.endsWith(".json") &&
-                    file.lastModified() < cutoff
-            } ?: emptyArray()
-
-            var freedBytes = 0L
-            for (file in zombies) {
-                freedBytes += file.length()
-                file.delete()
-            }
-
-            if (zombies.isNotEmpty()) {
-                Logger.i(
-                    LogTags.ALARM,
-                    "cleanupStaleAlarms: deleted ${zombies.size} orphaned overflow files " +
-                        "(${freedBytes / 1024} KB freed from cacheDir)"
-                )
-                totalRemoved += zombies.size
-            }
-        } catch (e: Exception) {
-            Logger.e(LogTags.ALARM, "cleanupStaleAlarms: failed to prune cacheDir overflow files", e)
-        }
+        totalRemoved += OverflowFileRegistry.deleteOrphans(context, maxAgeMs)
 
         return totalRemoved
     }
+
+    /** Ids of alarms due after [epochMs]. Unlike [getFutureAlarms], never removes an entry. */
+    fun idsDueAfter(context: Context, epochMs: Long): List<String> =
+        all(context).filter { it.atEpochMillis > epochMs }.map { it.id }
 
     /**
      * Returns all persisted alarm entries whose scheduled time is in the future.
@@ -154,25 +182,7 @@ internal object AlarmStore {
             val result = prefs.all
                 .filterKeys { it.startsWith(KEY_PREFIX) }
                 .mapNotNull { (key, value) ->
-                    try {
-                        val json = JSONObject(value as String)
-                        val atMs = json.getLong("atMs")
-                        if (atMs <= now) {
-                            expired.add(key)
-                            null
-                        } else {
-                            AlarmMetadata(
-                                id = json.getString("id"),
-                                atEpochMillis = atMs,
-                                workerClassName = json.getString("worker"),
-                                inputJson = if (json.has("json")) json.getString("json") else null
-                            )
-                        }
-                    } catch (e: Exception) {
-                        Logger.w(LogTags.ALARM, "Skipping malformed alarm entry '$key'")
-                        expired.add(key)
-                        null
-                    }
+                    parse(value)?.takeIf { it.atEpochMillis > now } ?: null.also { expired.add(key) }
                 }
             // Clean up past / malformed entries
             if (expired.isNotEmpty()) {

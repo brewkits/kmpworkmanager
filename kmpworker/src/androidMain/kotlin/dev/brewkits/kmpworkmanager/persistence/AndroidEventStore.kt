@@ -94,8 +94,7 @@ class AndroidEventStore(
                 }
 
                 // Append event as JSONL (JSON Lines - one line per event)
-                val line = json.encodeToString(storedEvent)
-                eventsFile.appendText(line + "\n")
+                eventsFile.appendLine(json.encodeToString(storedEvent))
 
                 Logger.d(LogTags.SCHEDULER, "AndroidEventStore: Saved event $eventId for task ${event.taskName}")
 

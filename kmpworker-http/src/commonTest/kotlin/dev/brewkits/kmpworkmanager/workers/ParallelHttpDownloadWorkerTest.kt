@@ -1,6 +1,8 @@
 package dev.brewkits.kmpworkmanager.workers
 
+import dev.brewkits.kmpworkmanager.workers.utils.DownloadSource
 import dev.brewkits.kmpworkmanager.workers.utils.HttpWorkerJson
+import dev.brewkits.kmpworkmanager.workers.utils.writeDownloadSource
 import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
 import dev.brewkits.kmpworkmanager.workers.builtins.ParallelHttpDownloadWorker
@@ -183,6 +185,10 @@ class ParallelHttpDownloadWorkerTest {
                 write(payload.copyOfRange(start, end))
             }
         }
+        // Since 3.5.2, parts are only used if it is known what they are parts of.
+        val sourceFile = "${savePath}.parts.source".toPath()
+        val urlHash = DownloadSource.hash("https://example.com/file")
+        fs.writeDownloadSource(sourceFile, DownloadSource("$urlHash/4", totalBytes = payload.size.toLong()))
 
         val worker = ParallelHttpDownloadWorker(mockClient(engine), fs)
         val config = ParallelHttpDownloadConfig(

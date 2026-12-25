@@ -7,6 +7,7 @@ package dev.brewkits.kmpworkmanager.workers.builtins
 
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import dev.brewkits.kmpworkmanager.utils.Logger
+import kotlin.concurrent.AtomicReference
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -34,12 +35,12 @@ import platform.Foundation.writeToURL
  * had no way to find the `savePath`/`workerName` and the downloaded file was
  * silently orphaned in NSTemporaryDirectory.
  *
- * This store persists the mapping to a small JSON file in Application Support
- * so the data survives every cold-launch scenario. Specifically:
+ * This store persists the mapping to a small JSON file in Application Support (or
+ * the App Group container, see [useAppGroup]) so the data survives every cold-launch scenario. Specifically:
  *
  *  1. User starts an upload → `IosBackgroundUrlSessionManager.enqueueDownload`
  *     adds entry to this store + tells `nsurlsessiond` to start.
- *  2. User force-quits or OS evicts the process for RAM.
+ *  2. OS evicts the process for RAM.
  *  3. Download finishes ~10 minutes later; iOS cold-launches the app.
  *  4. `AppDelegate.application(_:handleEventsForBackgroundURLSession:_:)` is
  *     called; library re-registers the session; delegate callback fires.
@@ -74,6 +75,7 @@ import platform.Foundation.writeToURL
  * way; nested objects make migration harder. Add `schemaVersion: Int = 1` if
  * a breaking change ever happens.
  */
+@Suppress("TooManyFunctions") // One file, one lock: splitting it would spread the locking rules.
 internal object BackgroundDownloadStateStore {
 
     /** Which direction a background `NSURLSessionTask` transfers data. */
@@ -92,6 +94,13 @@ internal object BackgroundDownloadStateStore {
         val transferType: TransferType = TransferType.DOWNLOAD,
         /** Source file path for an upload; unused (null) for a download. */
         val sourcePath: String? = null,
+        /** The host had TLS pins when this transfer was enqueued. `false` before 3.5.1. */
+        // LIFECYCLE: fixed at enqueue, never updated; dies with the entry. It records what the
+        //            transfer was promised, so changing pins later must not rewrite it.
+        val pinned: Boolean = false,
+        /** App Group of the session, to create it again the same way after a relaunch. `null` before 3.5.1. */
+        // LIFECYCLE: fixed at enqueue, never updated; dies with the entry.
+        val sharedContainerIdentifier: String? = null,
     ) {
         /** Stable composite key — see class KDoc. */
         val key: String get() = "$sessionIdentifier:$taskIdentifier"
@@ -106,6 +115,7 @@ internal object BackgroundDownloadStateStore {
     /** Bump on breaking change; additive changes don't need a bump. */
     private const val CURRENT_SCHEMA_VERSION = 1
     private const val STATE_FILENAME = "bg_url_session_state.json"
+    private const val APP_GROUP_FILENAME = "bg_url_session_app_group"
     private const val BASE_DIR_NAME = "dev.brewkits.kmpworkmanager"
 
     private val mutex = Mutex()
@@ -126,19 +136,102 @@ internal object BackgroundDownloadStateStore {
     // suspending callers acquire [mutex]. The cache is a plain MutableMap protected by a
     // platform monitor (synchronized block) rather than the coroutine Mutex so the
     // delegate can read it without suspending.
-    @kotlin.concurrent.Volatile
-    private var cache: Map<String, Entry>? = null
+    private val cacheRef = AtomicReference<Map<String, Entry>?>(null)
+    private var cache: Map<String, Entry>?
+        get() = cacheRef.value
+        set(value) { cacheRef.value = value }
 
-    private val stateFileURL: NSURL by lazy {
-        val fm = NSFileManager.defaultManager
-        val urls = fm.URLsForDirectory(NSApplicationSupportDirectory, NSUserDomainMask) as List<*>
-        val appSupport = urls.firstOrNull() as? NSURL
-            ?: error("Application Support directory unavailable")
-        val baseDir = appSupport.URLByAppendingPathComponent(BASE_DIR_NAME)
-            ?: error("Cannot build base directory URL")
-        fm.createDirectoryAtURL(baseDir, withIntermediateDirectories = true, attributes = null, error = null)
-        baseDir.URLByAppendingPathComponent(STATE_FILENAME) ?: error("Cannot build state file URL")
+    /** The app's own directory. Always holds [APP_GROUP_FILENAME]; holds the state too unless that names a group. */
+    private val privateDir: NSURL by lazy {
+        val urls = NSFileManager.defaultManager
+            .URLsForDirectory(NSApplicationSupportDirectory, NSUserDomainMask) as List<*>
+        val appSupport = urls.firstOrNull() as? NSURL ?: error("Application Support directory unavailable")
+        libraryDirectoryIn(appSupport)
     }
+
+    /** Test seam: a simulator test binary has no App Group entitlement. */
+    internal var appGroupContainer: (String) -> NSURL? = {
+        NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier(it)
+    }
+
+    /** Test seam: runs at the two points where [useAppGroup] can overtake the lock-free [getSync]. */
+    internal var raceHookForTest: (() -> Unit)? = null
+
+    // LIFECYCLE: resolved from APP_GROUP_FILENAME on first use, replaced once by useAppGroup().
+    private val resolvedDir = AtomicReference<NSURL?>(null)
+
+    private val stateFileURL: NSURL
+        get() = stateFileIn(resolvedDir.value ?: publishDir(resolveDir()))
+
+    /**
+     * Only if nothing is published yet: [getSync] takes no lock, so by the time it has resolved
+     * the private directory, [useAppGroup] may have moved on. Overwriting its result would send
+     * later writes to a file that no launch reads again.
+     */
+    private fun publishDir(dir: NSURL): NSURL {
+        raceHookForTest?.invoke()
+        resolvedDir.compareAndSet(null, dir)
+        return resolvedDir.value ?: dir
+    }
+
+    /**
+     * iOS can relaunch the app straight into a delegate callback, before the host calls
+     * `KmpWorkManager.initialize`. The location therefore cannot come from that call: it is
+     * read back from a small file in the private directory.
+     */
+    private fun resolveDir(): NSURL {
+        val marker = privateDir.URLByAppendingPathComponent(APP_GROUP_FILENAME) ?: return privateDir
+        val identifier = NSString.stringWithContentsOfURL(marker, NSUTF8StringEncoding, null) ?: return privateDir
+        val container = appGroupContainer(identifier) ?: run {
+            Logger.e(
+                LogTags.WORKER,
+                "BackgroundDownloadStateStore: App Group '$identifier' is no longer available; " +
+                    "transfers recorded there cannot be matched to their destination"
+            )
+            return privateDir
+        }
+        return libraryDirectoryIn(container)
+    }
+
+    /**
+     * Moves the state into the App Group container and keeps it there on later launches, so an
+     * extension can read it. Transfers already in flight keep their entries.
+     *
+     * Every step leaves a state that a crash can resume from: the merged file is written first,
+     * then the marker that makes it the current one, and only then is the old file deleted.
+     */
+    suspend fun useAppGroup(identifier: String) = mutex.withLock {
+        val target = libraryDirectoryIn(
+            appGroupContainer(identifier) ?: error("App Group container unavailable: $identifier")
+        )
+        val source = stateFileURL
+        val marker = privateDir.URLByAppendingPathComponent(APP_GROUP_FILENAME) ?: error("Cannot build marker URL")
+        if (source != stateFileIn(target)) {
+            // Source wins a key clash: it is the location this app was using until now.
+            val merged = readFrom(stateFileIn(target)).entries + readFrom(source).entries
+            check(writeTo(stateFileIn(target), StateFile(entries = merged))) { "Could not write to the App Group" }
+            cache = merged
+        }
+        check(writeText(marker, identifier)) { "Could not record the App Group" }
+        resolvedDir.value = target
+        if (source != stateFileIn(target)) NSFileManager.defaultManager.removeItemAtURL(source, null)
+    }
+
+    private fun libraryDirectoryIn(parent: NSURL): NSURL {
+        val dir = parent.URLByAppendingPathComponent(BASE_DIR_NAME) ?: error("Cannot build base directory URL")
+        NSFileManager.defaultManager
+            .createDirectoryAtURL(dir, withIntermediateDirectories = true, attributes = null, error = null)
+        return dir
+    }
+
+    private fun stateFileIn(dir: NSURL): NSURL =
+        dir.URLByAppendingPathComponent(STATE_FILENAME) ?: error("Cannot build state file URL")
+
+    /** Read-only view for another process sharing the container. Never touches this object's state. */
+    internal fun readFromContainer(container: NSURL): List<Entry> =
+        container.URLByAppendingPathComponent(BASE_DIR_NAME)
+            ?.let { readFrom(stateFileIn(it)).entries.values.toList() }
+            .orEmpty()
 
     /**
      * Persist a new entry. Idempotent: a second `put` with the same `(session,
@@ -160,6 +253,14 @@ internal object BackgroundDownloadStateStore {
     suspend fun get(sessionIdentifier: String, taskIdentifier: Long): Entry? = mutex.withLock {
         ensureCacheLoaded()
         cache?.get("$sessionIdentifier:$taskIdentifier")
+    }
+
+    /** The App Group that transfers still in flight on [sessionIdentifier] were started with, if any. */
+    suspend fun sharedContainerOf(sessionIdentifier: String): String? = mutex.withLock {
+        ensureCacheLoaded()
+        cache.orEmpty().values.firstNotNullOfOrNull { entry ->
+            entry.sharedContainerIdentifier.takeIf { entry.sessionIdentifier == sessionIdentifier }
+        }
     }
 
     /**
@@ -188,10 +289,14 @@ internal object BackgroundDownloadStateStore {
         val cached = cache
         if (cached != null) return cached["$sessionIdentifier:$taskIdentifier"]
 
-        val fromDisk = readUnlocked().entries
+        val file = stateFileURL
+        raceHookForTest?.invoke()
+        val fromDisk = readFrom(file).entries
         // Only publish to cache if still null — a concurrent put/remove may have
         // already populated cache with a fresher snapshot, which we must NOT clobber.
-        if (cache == null) cache = fromDisk
+        // useAppGroup() relies on this too: it fills the cache before it deletes the old file,
+        // so a read that finds the file gone always finds the cache filled.
+        cacheRef.compareAndSet(null, fromDisk)
 
         // Look up against the freshest known map. If a concurrent write landed during
         // our disk read, `cache` is now non-null and newer; prefer it. Otherwise use
@@ -250,6 +355,15 @@ internal object BackgroundDownloadStateStore {
      */
     fun invalidateInMemoryCacheForTest() {
         cache = null
+        resolvedDir.value = null
+    }
+
+    /** Test-only: back to the private directory, as on a fresh install. */
+    suspend fun resetLocationForTest() = mutex.withLock {
+        privateDir.URLByAppendingPathComponent(APP_GROUP_FILENAME)
+            ?.let { NSFileManager.defaultManager.removeItemAtURL(it, null) }
+        resolvedDir.value = null
+        cache = null
     }
 
     private fun ensureCacheLoaded() {
@@ -260,13 +374,15 @@ internal object BackgroundDownloadStateStore {
 
     // ── internals (must be called under [mutex]) ──────────────────────────
 
-    private fun readUnlocked(): StateFile {
+    private fun readUnlocked(): StateFile = readFrom(stateFileURL)
+
+    private fun readFrom(file: NSURL): StateFile {
         val fm = NSFileManager.defaultManager
-        val path = stateFileURL.path ?: return StateFile()
+        val path = file.path ?: return StateFile()
         if (!fm.fileExistsAtPath(path)) return StateFile()
         return try {
             val raw = NSString.stringWithContentsOfURL(
-                stateFileURL,
+                file,
                 encoding = NSUTF8StringEncoding,
                 error = null,
             ) ?: return StateFile()
@@ -295,19 +411,23 @@ internal object BackgroundDownloadStateStore {
     }
 
     private fun writeUnlocked(state: StateFile) {
-        val encoded = json.encodeToString(StateFile.serializer(), state)
-        val ns = NSString.create(string = encoded)
-        val data = ns.dataUsingEncoding(NSUTF8StringEncoding)
-            ?: error("Could not encode state file as UTF-8")
-        // writeToURL with atomically=true writes via a temp file + rename, which is what
-        // we want — power loss mid-write keeps the previous version.
-        val ok = data.writeToURL(stateFileURL, atomically = true)
-        if (!ok) {
+        if (!writeTo(stateFileURL, state)) {
             Logger.e(
                 LogTags.WORKER,
                 "BackgroundDownloadStateStore: writeToURL returned false — state not persisted. " +
                     "Subsequent cold-launch completions may orphan their downloaded files."
             )
         }
+    }
+
+    private fun writeTo(file: NSURL, state: StateFile): Boolean =
+        writeText(file, json.encodeToString(StateFile.serializer(), state))
+
+    private fun writeText(file: NSURL, text: String): Boolean {
+        val data = NSString.create(string = text).dataUsingEncoding(NSUTF8StringEncoding)
+            ?: error("Could not encode state file as UTF-8")
+        // atomically=true writes a temp file and renames it: power loss mid-write keeps the
+        // previous version.
+        return data.writeToURL(file, atomically = true)
     }
 }

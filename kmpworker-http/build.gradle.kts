@@ -115,7 +115,8 @@ kotlin {
             // Okio for cross-platform file I/O (upload/download streaming, checksums)
             implementation(libs.okio)
             // Ktor Client for HTTP operations
-            implementation(libs.ktor.client.core)
+            // HttpClient is in the constructors of the workers.
+            api(libs.ktor.client.core)
             implementation(libs.ktor.client.content.negotiation)
             implementation(libs.ktor.serialization.kotlinx.json)
             implementation(libs.ktor.client.encoding)
@@ -217,7 +218,13 @@ tasks.withType<AbstractPublishToMaven>().configureEach {
 }
 
 tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
-    environment("SIMCTL_CHILD_KOTLIN_TEST_WORKERS", "1")
+    // Gradle's store for test output is not thread-safe. NSLog writes to stderr while the test runner writes
+    // to stdout, and now and then the store was damaged: "Could not write XML test results", with all tests
+    // green. So NSLog must not write to stderr here. The log is still in Console.app and `simctl spawn log`.
+    environment("SIMCTL_CHILD_CFLOG_FORCE_DISABLE_STDERR", "1")
+
+    // The simulator to use, for CI. By default the Kotlin plugin takes one of the newest Xcode runtime.
+    providers.environmentVariable("IOS_SIMULATOR").orNull?.let { device.set(it) }
 
     // Opt-in gate for TlsPinningNetworkTest. The SIMCTL_CHILD_ prefix is required, not
     // cosmetic: without it the variable stops at `xcrun simctl spawn` and never reaches the

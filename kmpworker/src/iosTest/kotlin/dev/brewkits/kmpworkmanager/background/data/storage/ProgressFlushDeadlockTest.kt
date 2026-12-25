@@ -29,6 +29,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Hunts a suspected deadlock in [ChainProgressStore]'s flush coordination.
@@ -217,14 +218,16 @@ class ProgressFlushDeadlockTest {
      * Step 4 is `IosFileStorage.close()` or a chain completion hanging permanently.
      *
      * Verified in both directions on 2026-09-10: with the `finally`'s `withContext(NonCancellable)`
-     * removed this hangs on the **first** round; with it restored all 15 rounds return. The
+     * removed this hangs on the **first** round; with it restored all rounds return. The
      * `withTimeout` turns a regression into a failure instead of a hung suite.
      */
     @Test
-    fun flushNowReturnsWhenItCancelsAFlushThatIsMidWriteUnderMutexContention() = runTest {
+    fun flushNowReturnsWhenItCancelsAFlushThatIsMidWriteUnderMutexContention() = runTest(timeout = 3.minutes) {
         withContext(Dispatchers.Default) {
             withTimeout(120_000) {
-                repeat(15) { round ->
+                // The fault shows in the first round. 15 of them took longer than the minute that runTest
+                // allows by default, on the three cores of a CI runner.
+                repeat(5) { round ->
                     val store = newStore()
                     store.testFlushWriteDelayMs = 15
 

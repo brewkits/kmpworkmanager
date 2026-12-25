@@ -1,12 +1,15 @@
 package dev.brewkits.kmpworkmanager.background.data
 
 import android.content.Context
+import androidx.work.WorkManager
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import dev.brewkits.kmpworkmanager.utils.Logger
 import java.io.File
+import java.io.IOException
+import java.util.UUID
 
 /**
- * Tracks the `cacheDir/kmp_input_*.json` overflow files keyed by their owning task id.
+ * Tracks the `noBackupFilesDir/kmp_input_*.json` overflow files keyed by their owning task id.
  *
  * **Why this exists** — v2.5.0 QA review caught that `NativeTaskScheduler.cancel(id)`
  * left the overflow `tempFile` in `cacheDir` orphaned. It relied on
@@ -15,7 +18,7 @@ import java.io.File
  * frequently cancels a draft) accumulated megabytes of orphaned files in the meantime.
  *
  * **Storage (3.3.0): one file per entry**, not `SharedPreferences`. The registry is a
- * `cacheDir/overflow_registry/<encoded taskId>.path` file per mapping, containing the
+ * `noBackupFilesDir/overflow_registry/<encoded taskId>.path` file per mapping, containing the
  * overflow file's absolute path.
  *
  * **What changed and why**: the v2.5.0 version used a single `SharedPreferences` file.
@@ -34,6 +37,9 @@ import java.io.File
  * layout, and clears the prefs. Idempotent and safe to run redundantly from multiple
  * processes — see [migrateLegacyEntriesIfNeeded].
  *
+ * **Not in `cacheDir` (3.5.2)**: the system may empty that at any time, and with it the input of work that
+ * has not run yet. Entries from there are moved, and files from there are used and cleaned up as before.
+ *
  * **Filename encoding**: task ids are caller-supplied (`BackgroundTaskScheduler.enqueue`
  * takes an arbitrary `id: String`), so they cannot be used as filenames directly — a
  * malicious or buggy id like `"../../../etc/passwd"` would otherwise let a caller write
@@ -48,10 +54,12 @@ import java.io.File
  * file write and registry write, app uninstalled + reinstalled with cache preserved).
  * The registry is the fast happy-path; the 24 h sweep is the long-tail safety net.
  */
+@Suppress("TooManyFunctions") // The registry and its clean-up share the entry format.
 internal object OverflowFileRegistry {
 
     private const val REGISTRY_DIR_NAME = "overflow_registry"
     private const val ENTRY_SUFFIX = ".path"
+    private const val ORPHAN_MIN_AGE_MS = 24 * 60 * 60 * 1000L
     private const val LEGACY_PREFS_NAME = "dev.brewkits.kmpworkmanager.overflow_files"
     private const val LEGACY_KEY_PREFIX = "of_"
 
@@ -60,7 +68,32 @@ internal object OverflowFileRegistry {
     private val migrationLock = Any()
 
     private fun registryDir(context: Context): File =
-        File(context.cacheDir, REGISTRY_DIR_NAME)
+        File(context.noBackupFilesDir, REGISTRY_DIR_NAME)
+
+    /**
+     * Stores the input of [taskId] in a file of its own and returns the path. Throws `IOException` if that is
+     * not possible.
+     */
+    fun write(context: Context, taskId: String, inputJson: String): String {
+        val file = File(context.noBackupFilesDir, "kmp_input_${UUID.randomUUID()}.json")
+        try {
+            file.writeText(inputJson)
+        } catch (e: IOException) {
+            file.delete()
+            throw e
+        }
+        register(context, taskId, file.absolutePath)
+        return file.absolutePath
+    }
+
+    /** For work that is all cancelled. */
+    fun deleteAll(context: Context) {
+        migrateLegacyEntriesIfNeeded(context)
+        registryDir(context).listFiles().orEmpty().forEach { entry ->
+            if (entry.name.endsWith(ENTRY_SUFFIX)) File(entry.readText()).delete()
+            entry.delete()
+        }
+    }
 
     /**
      * Percent-encodes every byte outside `[A-Za-z0-9-]`. Injective (distinct inputs never
@@ -115,6 +148,17 @@ internal object OverflowFileRegistry {
         synchronized(migrationLock) {
             if (legacyMigrationDone) return
             try {
+                // Up to 3.5.1. An entry that is there already is newer.
+                val cachedEntries = File(context.cacheDir, REGISTRY_DIR_NAME).listFiles().orEmpty()
+                cachedEntries.filter { it.name.endsWith(ENTRY_SUFFIX) }.forEach { cached ->
+                    val target = File(registryDir(context), cached.name)
+                    if (!target.exists()) {
+                        val writtenAt = cached.lastModified()
+                        writeEntryAtomic(target, cached.readText())
+                        target.setLastModified(writtenAt)
+                    }
+                    cached.delete()
+                }
                 val prefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
                 val legacyEntries = prefs.all
                 if (legacyEntries.isNotEmpty()) {
@@ -292,6 +336,59 @@ internal object OverflowFileRegistry {
             }
         }
         return deleted
+    }
+
+    /**
+     * Deletes overflow files older than [maxAgeMs] that no waiting work needs. Age alone is not
+     * enough: a long delay, an unmet constraint or a far-off alarm keeps a file in use for days.
+     *
+     * Blocking; call it off the main thread.
+     *
+     * @return number of files deleted.
+     */
+    @Suppress("TooGenericExceptionCaught") // Clean-up must never take the caller down.
+    fun deleteOrphans(context: Context, maxAgeMs: Long = ORPHAN_MIN_AGE_MS): Int = try {
+        migrateLegacyEntriesIfNeeded(context)
+        val nowMs = System.currentTimeMillis()
+        val oldFiles = listOf(context.noBackupFilesDir, context.cacheDir).flatMap { dir ->
+            dir.listFiles { file ->
+                file.name.startsWith("kmp_input_") && file.name.endsWith(".json") &&
+                    nowMs - file.lastModified() > maxAgeMs
+            }.orEmpty().toList()
+        }
+        val entries = registryDir(context).listFiles { file -> file.name.endsWith(ENTRY_SUFFIX) }.orEmpty()
+        val entryByPath = entries.associateBy { it.readText() }
+
+        // Asks WorkManager only if an old file has an owner at all.
+        val waiting by lazy { entryNamesOfWaitingWork(context, nowMs - maxAgeMs) }
+        val deleted = oldFiles.count { file ->
+            val entry = entryByPath[file.absolutePath]
+            (entry == null || waiting?.contains(entry.name) == false) && file.delete()
+        }
+        // Workers delete their file but not its entry.
+        entryByPath.forEach { (path, entry) ->
+            if (nowMs - entry.lastModified() > maxAgeMs && !File(path).exists()) entry.delete()
+        }
+        if (deleted > 0) Logger.i(LogTags.ALARM, "Deleted $deleted orphaned overflow file(s)")
+        deleted
+    } catch (e: Exception) {
+        Logger.w(LogTags.ALARM, "OverflowFileRegistry.deleteOrphans failed: ${e.message}", e)
+        0
+    }
+
+    /** `null` if WorkManager cannot be asked; the caller must then assume that everything waits. */
+    @Suppress("TooGenericExceptionCaught")
+    private fun entryNamesOfWaitingWork(context: Context, alarmsDueAfterMs: Long): Set<String>? = try {
+        val workIds = WorkManager.getInstance(context)
+            .getWorkInfosByTag(NativeTaskScheduler.TAG_KMP_TASK).get()
+            .filterNot { it.state.isFinished }
+            // The id that the file was registered under, for a chain step too.
+            .flatMap { it.tags }.filter { it.startsWith("id-") }.map { it.removePrefix("id-") }
+        (workIds + AlarmStore.idsDueAfter(context, alarmsDueAfterMs))
+            .mapTo(mutableSetOf()) { entryFile(context, it).name }
+    } catch (e: Exception) {
+        Logger.w(LogTags.ALARM, "Cannot list waiting work, keeping all registered overflow files: ${e.message}")
+        null
     }
 
     /**

@@ -2,15 +2,16 @@ package dev.brewkits.kmpworkmanager.background.data
 
 import dev.brewkits.kmpworkmanager.KmpWorkManagerRuntime
 import dev.brewkits.kmpworkmanager.background.domain.*
-import dev.brewkits.kmpworkmanager.background.domain.TaskProgressEvent
 import dev.brewkits.kmpworkmanager.background.domain.TaskProgressBus
-import dev.brewkits.kmpworkmanager.utils.Logger
+import dev.brewkits.kmpworkmanager.background.domain.TaskProgressEvent
 import dev.brewkits.kmpworkmanager.utils.LogTags
+import dev.brewkits.kmpworkmanager.utils.Logger
+import kotlin.time.TimeSource
 import kotlinx.coroutines.*
+import kotlinx.serialization.SerializationException
 import platform.Foundation.NSDate
 import platform.Foundation.NSUUID
 import platform.Foundation.timeIntervalSince1970
-import kotlin.time.TimeSource
 
 /**
  * Executes a single, non-chained background task on the iOS platform.
@@ -37,6 +38,16 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
         input: String?,
         timeoutMs: Long = DEFAULT_TIMEOUT_MS,
         taskId: String? = null
+    ): WorkerResult = execute(workerClassName, input, timeoutMs, taskId, retryCount = 0)
+
+    /** @param retryCount How often the task has run before, for the history and the telemetry. */
+    @Suppress("TooGenericExceptionCaught", "ReturnCount") // The worker and the factory are the app's code.
+    internal suspend fun execute(
+        workerClassName: String,
+        input: String?,
+        timeoutMs: Long,
+        taskId: String?,
+        retryCount: Int
     ): WorkerResult {
         Logger.i(LogTags.WORKER, "Executing task: $workerClassName (timeout: ${timeoutMs}ms)")
 
@@ -51,90 +62,38 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
         // this reason. See ChainExecutor.kt's `startMonotonic` for the sibling comment.
         val startMonotonic = TimeSource.Monotonic.markNow()
 
-        val worker = try {
-            workerFactory.createWorker(workerClassName)
-        } catch (e: IllegalArgumentException) {
-            Logger.e(LogTags.WORKER, "Worker not registered: $workerClassName — ${e.message}")
-            val result = WorkerResult.Failure("Worker not registered: $workerClassName")
-            recordCompletion(recordTaskId, workerClassName, result, startTime, startMonotonic)
-            return result
-        } ?: run {
-            Logger.e(LogTags.WORKER, "Worker not found: $workerClassName")
-            val result = WorkerResult.Failure("Worker not found: $workerClassName")
-            recordCompletion(recordTaskId, workerClassName, result, startTime, startMonotonic)
+        suspend fun finish(result: WorkerResult): WorkerResult {
+            Logger.i(LogTags.WORKER, "Task $workerClassName ended: $result")
+            recordCompletion(recordTaskId, workerClassName, result, startTime, startMonotonic, retryCount)
             return result
         }
 
-        return try {
-            withTimeout(timeoutMs) {
-                val currentJob = currentCoroutineContext()[Job]
-
-                val env = WorkerEnvironment(
-                    progressListener = object : ProgressListener {
-                        override fun onProgressUpdate(progress: WorkerProgress) {
-                            coroutineScope.launch {
-                                TaskProgressBus.emit(
-                                    TaskProgressEvent(
-                                        // recordTaskId, not workerClassName: two concurrently
-                                        // running tasks of the same worker class emitted under
-                                        // an identical taskId, so a UI could not tell their
-                                        // progress apart and they shared one throttle entry —
-                                        // one task's update suppressed the other's. The
-                                        // ExecutionRecord below is already keyed this way, so
-                                        // progress and history now agree on task identity.
-                                        taskId = recordTaskId,
-                                        taskName = workerClassName.substringAfterLast('.'),
-                                        progress = progress
-                                    )
-                                )
-                            }
-                        }
-                    },
-                    isCancelled = { currentJob?.isCancelled == true }
-                )
-
-                val result = worker.doWork(input, env)
-                val duration = startMonotonic.elapsedNow().inWholeMilliseconds
-
-                when (result) {
-                    is WorkerResult.Success -> {
-                        Logger.i(LogTags.WORKER, "Task completed successfully: $workerClassName (${duration}ms)")
-                    }
-                    is WorkerResult.Failure -> {
-                        Logger.w(LogTags.WORKER, "Task completed with failure: $workerClassName (${duration}ms)")
-                    }
-                    is WorkerResult.Retry -> {
-                        // Single-task path has no re-enqueue surface — log loudly so the worker
-                        // author knows their Retry signal will be observed but not acted on. Use
-                        // the scheduler's enqueue API to re-arm if you want a real retry.
-                        Logger.w(
-                            LogTags.WORKER,
-                            "Task requested retry but SingleTaskExecutor has no re-enqueue path: " +
-                                "$workerClassName — ${result.reason} (${duration}ms)"
-                        )
-                    }
-                }
-
-                recordCompletion(recordTaskId, workerClassName, result, startTime, startMonotonic)
-                result
-            }
-        } catch (e: TimeoutCancellationException) {
-            Logger.e(LogTags.WORKER, "Task timed out after ${timeoutMs}ms: $workerClassName")
-            val result = WorkerResult.Failure("Timed out after ${timeoutMs}ms")
-            recordCompletion(recordTaskId, workerClassName, result, startTime, startMonotonic)
-            result
-        } catch (e: CancellationException) {
-            // CancellationException MUST be rethrown — swallowing it prevents the parent
-            // coroutine scope from cancelling correctly, causing resource leaks. No record is
-            // written: the task was pre-empted, not completed (same convention ChainExecutor
-            // uses for its own CancellationException branch).
-            Logger.w(LogTags.WORKER, "Task cancelled by coroutine scope: $workerClassName")
-            throw e
+        val worker = try {
+            workerFactory.createWorker(workerClassName)
+        } catch (e: IllegalArgumentException) {
+            // By contract, the factory does not know the worker.
+            return finish(WorkerResult.Failure("Worker not registered: $workerClassName — ${e.message}"))
         } catch (e: Exception) {
-            Logger.e(LogTags.WORKER, "Task threw exception: $workerClassName", e)
-            val result = WorkerResult.Failure("Exception: ${e.message}")
-            recordCompletion(recordTaskId, workerClassName, result, startTime, startMonotonic)
-            result
+            Logger.e(LogTags.WORKER, "The worker factory failed for $workerClassName", e)
+            return finish(WorkerResult.Failure("Cannot create $workerClassName: ${e.message}", shouldRetry = true))
+        } ?: return finish(WorkerResult.Failure("Worker not found: $workerClassName"))
+
+        KmpWorkManagerRuntime.notifyTaskStarted(
+            TelemetryHook.TaskStartedEvent(workerClassName, platform = "ios", startedAtMs = startTime)
+        )
+        return try {
+            // Trying again after a timeout or an exception is right: it leaves open what was done.
+            val result = withTimeoutOrNull(timeoutMs) {
+                worker.doWork(input, environment(recordTaskId, workerClassName))
+            } ?: WorkerResult.Failure("Timed out after ${timeoutMs}ms", shouldRetry = true)
+            finish(result)
+        } catch (e: CancellationException) {
+            // This task is being stopped, and nothing is recorded, because it did not end. Unless the
+            // exception is the worker's own, from a withTimeout or a job of its own.
+            currentCoroutineContext().ensureActive()
+            finish(failure(workerClassName, e))
+        } catch (e: Throwable) { // Also TODO() and failed assertions, which are Errors.
+            finish(failure(workerClassName, e))
         } finally {
             // Worker.close() was never called on this path — every single-task execution
             // leaked whatever the worker held (an HttpClient, an open file handle, a native
@@ -153,6 +112,30 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
         }
     }
 
+    private fun failure(workerClassName: String, e: Throwable): WorkerResult {
+        Logger.e(LogTags.WORKER, "Task threw exception: $workerClassName", e)
+        // As on Android: data that does not fit the worker will not fit it next time either.
+        return WorkerResult.Failure("Exception: ${e.message}", shouldRetry = e !is SerializationException)
+    }
+
+    private suspend fun environment(taskId: String, workerClassName: String): WorkerEnvironment {
+        val job = currentCoroutineContext()[Job]
+        return WorkerEnvironment(
+            progressListener = object : ProgressListener {
+                override fun onProgressUpdate(progress: WorkerProgress) {
+                    coroutineScope.launch {
+                        // By task, not by worker: two tasks of the same class must not share a throttle entry,
+                        // and the history uses the same id.
+                        TaskProgressBus.emit(
+                            TaskProgressEvent(taskId, workerClassName.substringAfterLast('.'), progress)
+                        )
+                    }
+                }
+            },
+            isCancelled = { job?.isCancelled == true }
+        )
+    }
+
     /**
      * Persists the completion event and execution history record for a single task.
      *
@@ -167,12 +150,14 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
      * the record is durable before the caller observes the [WorkerResult] — matching
      * [ChainExecutor] and Android's `BaseKmpWorker`. See discussion #66 / issue #71.
      */
+    @Suppress("LongParameterList")
     private suspend fun recordCompletion(
         taskId: String,
         workerClassName: String,
         result: WorkerResult,
         startTime: Long,
-        startMonotonic: TimeSource.Monotonic.ValueTimeMark
+        startMonotonic: TimeSource.Monotonic.ValueTimeMark,
+        retryCount: Int
     ) {
         val shortName = workerClassName.substringAfterLast('.')
         val event = when (result) {
@@ -223,6 +208,7 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
                 is WorkerResult.Failure -> result.message
                 is WorkerResult.Retry -> "retry requested: ${result.reason}"
             }
+            notifyTelemetry(workerClassName, result, errorMessage, durationMs, retryCount)
             val record = ExecutionRecord(
                 id = NSUUID().UUIDString,
                 // No chain concept for a single task — the task's own id fills this slot,
@@ -236,7 +222,7 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
                 completedSteps = if (status == ExecutionStatus.SUCCESS) 1 else 0,
                 failedStep = if (status != ExecutionStatus.SUCCESS) 0 else null,
                 errorMessage = errorMessage,
-                retryCount = 0,
+                retryCount = retryCount,
                 platform = "ios",
                 workerClassNames = listOf(workerClassName)
             )
@@ -245,6 +231,38 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
             } catch (e: Exception) {
                 Logger.w(LogTags.WORKER, "Failed to save execution history record for $workerClassName: ${e.message}")
             }
+        }
+    }
+
+    /** The same calls as from [ChainExecutor] and on Android. */
+    private fun notifyTelemetry(
+        workerClassName: String,
+        result: WorkerResult,
+        error: String?,
+        durationMs: Long,
+        retryCount: Int
+    ) {
+        if (result !is WorkerResult.Retry) {
+            KmpWorkManagerRuntime.notifyTaskCompleted(
+                TelemetryHook.TaskCompletedEvent(
+                    taskName = workerClassName,
+                    platform = "ios",
+                    success = error == null,
+                    durationMs = durationMs,
+                    errorMessage = error
+                )
+            )
+        }
+        if (error != null) {
+            KmpWorkManagerRuntime.notifyTaskFailed(
+                TelemetryHook.TaskFailedEvent(
+                    taskName = workerClassName,
+                    platform = "ios",
+                    error = error,
+                    durationMs = durationMs,
+                    retryCount = retryCount
+                )
+            )
         }
     }
 

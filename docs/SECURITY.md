@@ -6,9 +6,9 @@ Security updates are provided for the latest minor version. We recommend always 
 
 | Version | Supported | Status |
 |---------|-----------|--------|
-| 3.4.x   | ✅ Yes    | Current |
-| 3.3.x   | ⚠️ Limited | Critical fixes only |
-| < 3.3.0 | ❌ No      | Upgrade required |
+| 3.5.x   | ✅ Yes    | Current |
+| 3.4.x   | ⚠️ Limited | Critical fixes only |
+| < 3.4.0 | ❌ No      | Upgrade required |
 
 ---
 
@@ -39,6 +39,8 @@ We credit security researchers unless they prefer anonymity.
 
 ## Security Features (v2.3.1+)
 
+What is and is not defended, with the test behind each claim: [THREAT_MODEL.md](./THREAT_MODEL.md).
+
 ### 🛡️ SSRF Protection
 
 All HTTP workers (`HttpRequestWorker`, `HttpDownloadWorker`, `HttpUploadWorker`, `HttpSyncWorker`) include comprehensive SSRF protection:
@@ -64,14 +66,14 @@ if (!SecurityValidator.validateURL(url)) {
 ### 🔒 Resource Limits
 
 **File Upload Protection:**
-- Maximum file size: 100MB
+- Maximum size: 10MB
 - Clear error messages on oversized files
 - Prevents OOM crashes
 
 **Request/Response Limits:**
 - Request body: 10MB maximum
 - Response body: 50MB maximum
-- Configurable via `SecurityValidator` constants
+- Fixed, see the constants in `SecurityValidator`
 
 **HTTP Client Management:**
 - Automatic cleanup in finally blocks
@@ -169,8 +171,8 @@ Logger.d("Password: $password") // ⚠️ NEVER DO THIS
 // Prefer HTTPS over HTTP
 url = "https://secure-api.com" // ✅ Encrypted
 
-// Implement certificate pinning for critical APIs
-// (requires custom HTTP client configuration)
+// Pin certificates for critical APIs
+HttpClientProvider.configurePinning(...)
 ```
 
 **DON'T:**
@@ -187,7 +189,7 @@ url = "http://api.com/login" // ⚠️ Unencrypted
 ./gradlew dependencyCheckAnalyze
 
 # Keep KMP WorkManager updated
-implementation("dev.brewkits:kmpworkmanager:3.4.0") // ✅ Latest
+implementation("dev.brewkits:kmpworkmanager:3.5.1") // ✅ Latest
 ```
 
 **DON'T:**
@@ -269,7 +271,7 @@ try {
     val obj = json.decodeFromString<Task>(input)
     // Validate object state
     require(obj.isValid()) { "Invalid task" }
-} catch (e: Exception) {
+} catch (e: SerializationException) {
     // Handle deserialization errors
 }
 ```
@@ -373,11 +375,23 @@ and flagged 1 as unverified:
 | Raw URL (with query string) written into persisted execution history | `HttpSyncWorker.kt` | Now uses `SecurityValidator.sanitizedURL()` before persisting, matching `HttpRequestWorker`. |
 | No response-size cap on parallel/chunked downloads | `ParallelHttpDownloadWorker.kt` | Added the same `effectiveMaxBytes` check used by `HttpDownloadWorker` to both the chunked and sequential-fallback code paths. |
 
-**Unverified — not fixed:** whether the iOS Darwin/NSURLSession engine layer independently
+**Checked in v3.5.1 — not a gap:** Ktor's Darwin engine (read at 3.1.1) refuses every redirect at
+the `NSURLSession` level, so the interceptor sees each one. The question as recorded in v3.4.0:
+whether the iOS Darwin/NSURLSession engine layer independently
 follows a redirect before Ktor's own `followRedirects = false` + `installSecureRedirectFollowing()`
-interceptor ever sees it. This could not be confirmed from source inspection alone; it needs a
-real integration test against a redirecting endpoint before being treated as a confirmed gap.
-Tracked in [`docs/ROADMAP.md`](./ROADMAP.md).
+interceptor ever sees it.
+
+---
+
+### v3.5.2 Security Review
+
+**Date:** December 2026
+
+| Finding | File | Fix |
+|---------|------|-----|
+| Custom secret headers (API keys, signatures) followed a redirect to another host | `SecureRedirectFollowing.kt` | At another origin, only an allowlist of harmless headers is sent. A change of port, or from `https` to `http`, counts as another origin. |
+| Limits checked only after the whole body was in memory | download workers, `TokenRefresh.kt` | Bodies are read as a stream, and the transfer stops at the limit. |
+| File and field names could add headers to a multipart body | upload workers | Quotes and line breaks are escaped. |
 
 ---
 
@@ -391,7 +405,7 @@ Tracked in [`docs/ROADMAP.md`](./ROADMAP.md).
 | Category | Rating | Notes |
 |----------|--------|-------|
 | SSRF Protection | ✅ PASS | Comprehensive validation implemented |
-| Resource Limits | ✅ PASS | File size limits enforced (100MB) |
+| Resource Limits | ✅ PASS | File size limits enforced |
 | Input Validation | ✅ PASS | Path traversal prevented |
 | Data Encryption | ⚠️ N/A | Responsibility of host application |
 | Dependency Security | ✅ PASS | All dependencies up to date |
@@ -419,6 +433,11 @@ Tracked in [`docs/ROADMAP.md`](./ROADMAP.md).
 
 ## Changelog
 
+### v3.5.2 (December 2026)
+- ✅ Custom headers are no longer sent to another origin after a redirect
+- ✅ Size limits stop a transfer while it runs
+- ✅ File and field names cannot add headers to an upload
+
 ### v3.4.0 (September 2026)
 - ✅ Fixed unbounded response-body read in token-refresh flow (`TokenRefresh.kt`)
 - ✅ Fixed raw URL leaking into execution history in `HttpSyncWorker`
@@ -428,7 +447,7 @@ Tracked in [`docs/ROADMAP.md`](./ROADMAP.md).
 ### v2.3.1 (February 2026)
 - ✅ Added comprehensive SSRF protection
 - ✅ Added 50+ security tests
-- ✅ Added file size limits (100MB)
+- ✅ Added file size limits
 - ✅ Added URL validation documentation
 
 ### v2.3.0 (February 2026)
@@ -439,6 +458,6 @@ Tracked in [`docs/ROADMAP.md`](./ROADMAP.md).
 
 ---
 
-**Last Updated:** September 2026
-**Version:** 3.4.0
+**Last Updated:** December 2026
+**Version:** 3.5.2
 **Maintainer:** Nguyễn Tuấn Việt — report vulnerabilities via [GitHub Security Advisories](https://github.com/brewkits/kmpworkmanager/security/advisories/new), not email.

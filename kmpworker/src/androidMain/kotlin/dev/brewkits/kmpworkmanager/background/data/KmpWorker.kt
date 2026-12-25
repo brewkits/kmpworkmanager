@@ -10,8 +10,6 @@ import androidx.work.WorkerParameters
 import dev.brewkits.kmpworkmanager.KmpWorkManagerAndroid
 import dev.brewkits.kmpworkmanager.R
 import dev.brewkits.kmpworkmanager.background.domain.*
-import dev.brewkits.kmpworkmanager.utils.Logger
-import dev.brewkits.kmpworkmanager.utils.LogTags
 
 /**
  * Standard implementation of [BaseKmpWorker] for non-heavy background tasks.
@@ -61,7 +59,9 @@ class KmpWorker(
             .setSilent(true)
             .setOngoing(false)
             .build()
-        return ForegroundInfo(NOTIFICATION_ID, notification)
+        // Not one id for all: the first worker that finishes would take the notification of the others away.
+        val notificationId = NOTIFICATION_ID_BASE + ((id.hashCode() and Int.MAX_VALUE) % NOTIFICATION_ID_SPAN)
+        return ForegroundInfo(notificationId, notification)
     }
 
     private fun ensureNotificationChannel() {
@@ -80,27 +80,12 @@ class KmpWorker(
         }
     }
 
-    override suspend fun performWork(workerClassName: String, inputJson: String?): WorkerResult {
-        val worker = workerFactory.createWorker(workerClassName)
-            ?: run {
-                Logger.e(LogTags.WORKER, "Worker not found: $workerClassName — not registered in factory")
-                return WorkerResult.Failure("Worker not found: $workerClassName")
-            }
-
-        val env = WorkerEnvironment(
-            progressListener = object : ProgressListener {
-                override fun onProgressUpdate(progress: WorkerProgress) {
-                    setProgressAsync(androidx.work.Data.Builder().putInt("progress", progress.progress).build())
-                }
-            },
-            isCancelled = { isStopped }
-        )
-
-        return worker.doWork(inputJson, env)
-    }
+    override suspend fun performWork(workerClassName: String, inputJson: String?): WorkerResult =
+        runWorker(workerClassName, inputJson)
 
     companion object {
         private const val NOTIFICATION_CHANNEL_ID = "kmp_worker_tasks"
-        private const val NOTIFICATION_ID = 0x4B4D5000.toInt()
+        private const val NOTIFICATION_ID_BASE = 0x4B4D5000
+        private const val NOTIFICATION_ID_SPAN = 4096
     }
 }

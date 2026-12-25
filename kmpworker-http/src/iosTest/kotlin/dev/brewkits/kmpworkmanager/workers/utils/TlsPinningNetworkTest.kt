@@ -50,8 +50,8 @@ class TlsPinningNetworkTest {
     private companion object {
         const val HOST = "www.example.com"
 
-        /** Leaf SPKI pin, EC P-256, captured 2026-09-10. */
-        const val REAL_PIN = "sha256/CFZ1L1MZmmc9zJVcE3/h9bEFoYBSissyC7Pt3xUQOps="
+        /** Leaf SPKI pin, EC P-256, captured 2026-12-25. */
+        const val REAL_PIN = "sha256/AXdNj4O2kjHbyBUU/c0caUTIKEQpis/vd1BYGtai5mg="
 
         /** Well-formed and certainly wrong. */
         const val WRONG_PIN = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="

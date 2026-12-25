@@ -34,24 +34,25 @@ Background work is inherently concurrent. We follow a strict threading policy to
 ### 1. Threading Policy
 - **Android**: All scheduling calls (`enqueue`) are dispatched to `Dispatchers.Default`. The actual work runs on WorkManager's worker pool.
 - **iOS**: 
-    - **Scheduling**: Offloaded to a dedicated GCD-backed `IosDispatchers.IO`. 
+    - **Scheduling**: Offloaded to `IosDispatchers.IO`. 
     - **Execution**: Workers run within a `Managed Scope`. If the OS expiration handler fires, we use an `AtomicInt` flag and `Job.cancel()` to ensure a sub-second graceful shutdown.
 
 ### 2. Thread Safety
-We use a **Double-Locking & Mutex** strategy for the iOS `AppendOnlyQueue`:
-- `queueMutex`: Protects the physical file write operations.
-- `progressMutex`: Independent lock for tracking step-level completion in chains, preventing deadlocks when a worker tries to update progress while the queue is being drained.
+- **Queue:** one lock per directory, shared by all instances in the process, protects each `AppendOnlyQueue`.
+- **Progress:** chain progress has a lock of its own, so a worker can save its progress while the queue is in use.
+- **Chains:** `ChainJobRegistry` knows which chains are running, so that replacing or cancelling a chain waits until its
+  old run has ended.
 
 ---
 
 ## 🍎 iOS Execution Engine: The "Master Dispatcher" Pattern
 
-iOS's `BGTaskScheduler` normally requires every task ID to be hardcoded in `Info.plist`. To support **Dynamic Task IDs**, we developed a proprietary dispatching system.
+iOS's `BGTaskScheduler` normally requires every task ID to be hardcoded in `Info.plist`. To support **Dynamic Task IDs**, we developed a dispatcher of our own.
 
 ### 1. The Append-Only Binary Queue
 - **Integrity**: Every record is prefixed with a CRC32 checksum.
-- **Resilience**: If the app is killed during a write, the system detects the corruption point and truncates the file to the last known-good state.
-- **O(1) Memory**: (v2.4.3) Powered by **Okio**. Peak RAM remains constant regardless of queue size.
+- **Resilience**: A write cut short by a kill is dropped, and a damaged record costs only itself; the records after it stay. Reordering writes a new file and swaps it in, so a crash leaves the old or the new queue, never part of one.
+- **Memory**: Only the position of each record is kept in RAM, not its content.
 
 ---
 
@@ -60,9 +61,9 @@ iOS's `BGTaskScheduler` normally requires every task ID to be hardcoded in `Info
 | Event | System Behavior | Recovery Action |
 | :--- | :--- | :--- |
 | **Process Death** | Immediate kill by OS. | Current step status is saved. Next wake-up resumes from exactly that step. |
-| **Queue Corruption**| Binary file parity mismatch. | System identifies the CRC32 failure point and truncates the file to preserve history. |
-| **Disk Full** | `IOException` on write. | Scheduling returns `REJECTED_OS_POLICY`. Library enters "Safety Mode" to prevent crashes. |
-| **iOS Expiration** | System calls `expirationHandler`. | `ChainExecutor` stops current worker, flushes all pending progress, and marks task for immediate resume. |
+| **Queue Corruption**| A record does not match its CRC32. | That record is skipped, all others stay. |
+| **Disk Full** | `IOException` on write. | Scheduling returns `REJECTED_OS_POLICY`. An unfinished write is dropped at the next start. |
+| **iOS Expiration** | System calls `expirationHandler`. | `ChainExecutor` stops current worker, flushes all pending progress, and puts the chain back into the queue for the next run. |
 
 ---
 
@@ -75,10 +76,10 @@ Android's `PeriodicWorkRequest` has a minimum interval of 15 minutes. To support
 
 ## 📡 Observability & Telemetry
 
-- **EventBus**: Powered by `SharedFlow` (replay=0, buffer=64). Decoupled UI monitoring.
-- **Telemetry Hook**: Pluggable interface for production monitoring (Sentry, Crashlytics). We route internal errors (e.g., migration failures) through this hook.
+- **EventBus**: Powered by `SharedFlow` (replay=1, buffer=32, oldest dropped). Decoupled UI monitoring.
+- **Telemetry Hook**: Pluggable interface for production monitoring (Sentry, Crashlytics). It reports tasks on both platforms, and whole chains on iOS. Internal errors go to the log, not to this hook.
 
 ---
 
-**Last Updated:** May 2026
-**Version:** 2.5.0
+**Last Updated:** December 2026
+**Version:** 3.5.2

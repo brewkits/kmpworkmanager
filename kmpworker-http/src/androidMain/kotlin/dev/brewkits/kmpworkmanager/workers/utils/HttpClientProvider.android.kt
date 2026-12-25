@@ -109,3 +109,6 @@ internal actual fun createPlatformHttpClient(): HttpClient {
         }
     }.installSecureRedirectFollowing()
 }
+
+/** Every Android HTTP worker uses the shared client. */
+internal actual fun onPinningConfigured() = Unit

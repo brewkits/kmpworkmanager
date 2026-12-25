@@ -1,6 +1,6 @@
 # 💡 KMP WorkManager Examples
 
-Comprehensive examples for common use cases with v1.1.0 API.
+Examples for common use cases. `15.minutes` and the like come from `kotlin.time.Duration.Companion`.
 
 [📘 Back to README](../README.md)
 
@@ -110,62 +110,42 @@ scheduler.enqueue(
 
 ## Exact Alarms (Android)
 
-**v3.0+**: Exact alarms now have automatic fallback to WorkManager when permission is denied.
+The library declares its receivers and the permission `SCHEDULE_EXACT_ALARM`, and sets the alarms again after a
+reboot. Users can take the permission away, and new installations on Android 14+ do not have it. Without it, `enqueue` returns `ScheduleResult.REJECTED_OS_POLICY`. There is no automatic fallback; if
+approximate timing will do, schedule a `TaskTrigger.OneTime` with a delay instead.
 
-### 1. Create Your AlarmReceiver
+An exact alarm runs in a `BroadcastReceiver`, so its worker has only a few seconds. Constraints,
+`maxRetries` and `deadlineMs` have no effect on it. For longer work, enqueue a `OneTime` task from the
+alarm's worker.
+
+### Your own receiver (optional)
+
+Extend `BaseAlarmReceiver`, which takes care of the coroutine scope, the time limit and the clean-up:
 
 ```kotlin
-// In your app module (not library)
-class MyAlarmReceiver : AlarmReceiver() {
-    override fun handleAlarm(
+class MyAlarmReceiver : BaseAlarmReceiver() {
+    override suspend fun doAlarmWork(
         context: Context,
         taskId: String,
         workerClassName: String,
         inputJson: String?
     ) {
-        // Reach the factory you passed to KmpWorkManager.initialize()
-        val workerFactory = KmpWorkManager.getInstance().workerFactory
-        val worker = workerFactory.createWorker(workerClassName)
-
-        CoroutineScope(Dispatchers.IO).launch {
-            worker?.doWork(inputJson)
-        }
+        showNotification(context, inputJson)
     }
+}
+
+class MyTaskScheduler(context: Context) : NativeTaskScheduler(context) {
+    override fun getAlarmReceiverClass(): Class<out AlarmReceiver> = MyAlarmReceiver::class.java
 }
 ```
 
-### 2. Register in AndroidManifest.xml
+Register it in your manifest, and use `MyTaskScheduler` where you schedule:
 
 ```xml
-<manifest>
-    <!-- Permissions -->
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <application>
-        <!-- Alarm Receiver -->
-        <receiver
-            android:name=".MyAlarmReceiver"
-            android:enabled="true"
-            android:exported="false" />
-    </application>
-</manifest>
+<receiver android:name=".MyAlarmReceiver" android:exported="false" />
 ```
 
-### 3. Extend NativeTaskScheduler
-
-```kotlin
-class MyTaskScheduler(context: Context) : NativeTaskScheduler(context) {
-    override fun getAlarmReceiverClass(): Class<out AlarmReceiver> {
-        return MyAlarmReceiver::class.java
-    }
-}
-
-// Register it with whatever DI you use, e.g. a Koin module:
-single<BackgroundTaskScheduler> { MyTaskScheduler(androidContext()) }
-```
-
-### 4. Schedule Exact Alarms
+### Schedule Exact Alarms
 
 ```kotlin
 // Reminder in 1 hour
@@ -195,13 +175,12 @@ scheduler.enqueue(
 )
 ```
 
-**Auto-Fallback**: If permission is denied, automatically falls back to WorkManager OneTime task with appropriate delay.
-
 ---
 
 ## Heavy Tasks (Long-Running)
 
-**v3.0+**: Use `isHeavyTask = true` for tasks >10 minutes or CPU-intensive work.
+On Android, `isHeavyTask = true` runs a task in a foreground service, so it may take longer than 10 minutes. On iOS, the
+limit of 25 seconds stays, see [From Android to iOS](ios-migration.md#long-work).
 
 ### Video Processing
 
@@ -247,24 +226,19 @@ scheduler.enqueue(
     workerClassName = "FileEncryptionWorker",
     constraints = Constraints(
         isHeavyTask = true,
-        systemConstraints = setOf(
-            SystemConstraint.REQUIRE_BATTERY_NOT_LOW,
-            SystemConstraint.ALLOW_LOW_STORAGE // Allow even if storage low
-        )
+        systemConstraints = setOf(SystemConstraint.REQUIRE_BATTERY_NOT_LOW)
     ),
     inputJson = """{"fileId": "$fileId"}"""
 )
 ```
 
 **Requirements**:
-- Add `FOREGROUND_SERVICE` permission in AndroidManifest.xml
+- [Entries in the manifest](platform-setup.md#heavy-tasks)
 - Shows persistent notification while running (Android requirement)
 
 ---
 
 ## Battery-Aware Tasks
-
-**v3.0+**: Use `SystemConstraint` for fine-grained battery control.
 
 ### Run Only When Battery Healthy
 
@@ -275,13 +249,15 @@ scheduler.enqueue(
     workerClassName = "CacheRebuildWorker",
     constraints = Constraints(
         systemConstraints = setOf(
-            SystemConstraint.REQUIRE_BATTERY_NOT_LOW // Battery > 15%
+            SystemConstraint.REQUIRE_BATTERY_NOT_LOW
         )
     )
 )
 ```
 
-### Allow Even on Low Battery (Critical Tasks)
+### Any Battery Level
+
+This is the default, so there is nothing to set:
 
 ```kotlin
 scheduler.enqueue(
@@ -289,10 +265,7 @@ scheduler.enqueue(
     trigger = TaskTrigger.OneTime(),
     workerClassName = "EmergencySyncWorker",
     constraints = Constraints(
-        requiresNetwork = true,
-        systemConstraints = setOf(
-            SystemConstraint.ALLOW_LOW_BATTERY // Run even if battery < 15%
-        )
+        requiresNetwork = true
     )
 )
 ```
@@ -362,7 +335,7 @@ scheduler.enqueue(
 
 ## Task Chains
 
-**v3.0+**: Execute complex workflows with sequential and parallel tasks.
+Execute complex workflows with sequential and parallel tasks.
 
 ### Sequential: Download → Process → Upload
 
@@ -421,7 +394,8 @@ scheduler
 
 ## Content Uri Triggers (Android)
 
-React to media changes in MediaStore.
+React to changes in the MediaStore. The task runs once. To go on watching, enqueue it again, see
+[ContentUri](constraints-triggers.md#contenturi).
 
 ### Watch for New Photos
 
@@ -436,16 +410,16 @@ scheduler.enqueue(
 )
 ```
 
-### Watch Specific Album
+### Watch One Image
 
 ```kotlin
 scheduler.enqueue(
-    id = "album-watcher",
+    id = "image-watcher",
     trigger = TaskTrigger.ContentUri(
         uriString = "content://media/external/images/media/123",
         triggerForDescendants = false
     ),
-    workerClassName = "AlbumSyncWorker"
+    workerClassName = "ImageSyncWorker"
 )
 ```
 
@@ -491,130 +465,47 @@ scheduler.enqueue(
 
 ## Real-time Events
 
-Listen to task completion events in your UI.
-
-### Setup Event Listener
+The library emits an event when a task has ended:
 
 ```kotlin
-class MyViewModel : ViewModel() {
+class SyncViewModel : ViewModel() {
+    val syncFailed = MutableStateFlow(false)
 
     init {
         viewModelScope.launch {
-            TaskEventBus.events.collect { event ->
-                when (event) {
-                    is TaskCompletionEvent -> {
-                        if (event.success) {
-                            println("✅ ${event.taskName} completed")
-                        } else {
-                            println("❌ ${event.taskName} failed: ${event.message}")
-                        }
-                    }
-                }
-            }
+            TaskEventBus.events
+                .filter { it.taskName == "SyncWorker" }
+                .collect { syncFailed.value = !it.success }
         }
     }
 }
 ```
 
-### UI Updates
-
-```kotlin
-@Composable
-fun SyncStatusScreen(viewModel: SyncViewModel) {
-    val syncStatus by viewModel.syncStatus.collectAsState()
-
-    LaunchedEffect(Unit) {
-        TaskEventBus.events.collect { event ->
-            if (event is TaskCompletionEvent && event.taskName == "SyncWorker") {
-                viewModel.updateSyncStatus(event.success)
-            }
-        }
-    }
-
-    when (syncStatus) {
-        SyncStatus.Success -> Text("✅ Sync completed")
-        SyncStatus.Failed -> Text("❌ Sync failed")
-        SyncStatus.InProgress -> CircularProgressIndicator()
-    }
-}
-```
+For one task and its current state, use `scheduler.observeTaskState("sync-task")`.
 
 ---
 
-## Best Practices
+## Tips
 
-### 1. Use Unique Task IDs
+**One id per item.** With `id = "upload"`, the second photo replaces the first. Use `"upload-photo-$photoId"`.
 
-```kotlin
-// ❌ Bad: Same ID for different items
-scheduler.enqueue(id = "upload", ...)
+**Few constraints.** A task that waits for power, Wi-Fi and an idle device at the same time may wait for days.
 
-// ✅ Good: Unique ID per item
-scheduler.enqueue(id = "upload-photo-${photoId}", ...)
-```
-
-### 2. Choose Right Trigger Type
+**Catch what you expect**, not `Exception`: that would also catch the cancellation of the task.
 
 ```kotlin
-// ❌ Bad: Using Periodic for one-time work
-scheduler.enqueue(trigger = TaskTrigger.Periodic(15_MINUTES), ...)
-
-// ✅ Good: Use OneTime for one-time work
-scheduler.enqueue(trigger = TaskTrigger.OneTime(), ...)
-```
-
-### 3. Set Appropriate Constraints
-
-```kotlin
-// ❌ Bad: Too strict (may never run)
-Constraints(
-    requiresCharging = true,
-    requiresUnmeteredNetwork = true,
-    systemConstraints = setOf(SystemConstraint.DEVICE_IDLE)
-)
-
-// ✅ Good: Balanced constraints
-Constraints(
-    requiresNetwork = true,
-    backoffPolicy = BackoffPolicy.EXPONENTIAL
-)
-```
-
-### 4. Handle Failures Gracefully
-
-```kotlin
-class MyWorker : Worker {
-    override suspend fun doWork(input: String?, env: WorkerEnvironment): WorkerResult {
-        return try {
-            // Your work here
-            WorkerResult.Success()
-        } catch (e: NetworkException) {
-            WorkerResult.Retry(reason = "Network error: ${e.message}")
-        } catch (e: Exception) {
-            WorkerResult.Failure("Fatal error: ${e.message}")
-        }
+class PhotoUploadWorker(private val api: Api) : Worker {
+    override suspend fun doWork(input: String?, env: WorkerEnvironment): WorkerResult = try {
+        api.upload(input)
+        WorkerResult.Success()
+    } catch (e: IOException) {
+        WorkerResult.Retry(reason = "Network: ${e.message}")
     }
 }
 ```
 
----
-
-## Platform-Specific Tips
-
-### Android
-
-- Use `isHeavyTask = true` for tasks >10 minutes
-- Add `SCHEDULE_EXACT_ALARM` permission for exact alarms
-- Override `getAlarmReceiverClass()` for custom alarm handling
-- Use `ContentUri` triggers for media monitoring
-
-### iOS
-
-- Minimum periodic interval: 15 minutes
-- Tasks may be batched by iOS (up to 3 per BGTask)
-- Configure dispatcher task IDs in `Info.plist` (dynamic task IDs are handled automatically)
-- Handle timeout protection (20s per task, 50s per chain)
+**On iOS**, a task has 25 seconds, and a task of a chain 20. See [iOS Best Practices](ios-best-practices.md).
 
 ---
 
-[📘 Back to README](../README.md) • [📦 Migration Guide](migration-v3.md) • [📗 API Reference](api-reference.md)
+[Back to README](../README.md) • [API Reference](api-reference.md) • [Constraints and Triggers](constraints-triggers.md)

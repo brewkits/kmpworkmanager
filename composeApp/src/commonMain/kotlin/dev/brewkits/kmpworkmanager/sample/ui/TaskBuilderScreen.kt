@@ -1,5 +1,6 @@
 package dev.brewkits.kmpworkmanager.sample.ui
 
+import dev.brewkits.kmpworkmanager.sample.messageOr
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.layout.*
@@ -313,7 +314,7 @@ fun TaskBuilderScreen(scheduler: BackgroundTaskScheduler) {
                                 // signature so they work uniformly; priority/isIdempotent are NOT
                                 // (they only exist on TaskRequest, used by chains) — demonstrated
                                 // separately in the "Priority & Idempotency" chain card instead.
-                                scheduler.enqueue(
+                                val result = scheduler.enqueue(
                                     id = taskId,
                                     trigger = trigger,
                                     workerClassName = selectedWorker,
@@ -322,7 +323,9 @@ fun TaskBuilderScreen(scheduler: BackgroundTaskScheduler) {
                                     deadlineMs = deadlineMs
                                 )
                                 snackbarHostState.showSnackbar(
-                                    "Task '$taskId' scheduled" + if (tags.isNotEmpty()) " tags=$tags" else ""
+                                    result.messageOr(
+                                        "Task '$taskId' scheduled" + if (tags.isNotEmpty()) " tags=$tags" else ""
+                                    )
                                 )
                             } catch (e: Exception) {
                                 snackbarHostState.showSnackbar("Error: ${e.message}")

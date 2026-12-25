@@ -6,12 +6,11 @@ import dev.brewkits.kmpworkmanager.background.data.IosFileCoordinator
 import dev.brewkits.kmpworkmanager.background.domain.ExecutionRecord
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
-import kotlinx.cinterop.*
+import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import platform.Foundation.*
 
 /**
@@ -40,9 +39,12 @@ class IosExecutionHistoryStore : ExecutionHistoryStore {
             ?: throw IllegalStateException("URLByAppendingPathComponent returned null constructing history directory URL")
         val path = dir.path ?: throw IllegalStateException("History directory path is null")
         if (!fileManager.fileExistsAtPath(path)) {
-            memScoped {
-                val errorPtr = alloc<ObjCObjectVar<NSError?>>()
-                fileManager.createDirectoryAtURL(dir, withIntermediateDirectories = true, attributes = null, error = errorPtr.ptr)
+            // Readable by background tasks while the device is locked, like the other directories.
+            val attributes = mapOf<Any?, Any?>(
+                NSFileProtectionKey to NSFileProtectionCompleteUntilFirstUserAuthentication
+            )
+            if (!fileManager.createDirectoryAtURL(dir, true, attributes, null)) {
+                fileManager.createDirectoryAtURL(dir, true, null, null)
             }
         }
         dir
@@ -68,22 +70,10 @@ class IosExecutionHistoryStore : ExecutionHistoryStore {
                     return@coordinate
                 }
 
-                val line = json.encodeToString(record) + "\n"
                 val path = safeUrl.path ?: return@coordinate
-                memScoped {
-                    val nsLine = line as NSString
-                    val data = nsLine.dataUsingEncoding(NSUTF8StringEncoding) ?: return@coordinate
-                    val handle = NSFileHandle.fileHandleForWritingAtPath(path)
-                    if (handle != null) {
-                        handle.seekToEndOfFile()
-                        handle.writeData(data)
-                        handle.closeFile()
-                    } else {
-                        fileManager.createFileAtPath(path, data, null)
-                    }
-                }
+                appendLine(path, json.encodeToString(record))
             }
-            
+
             estimatedRecordCount++
             // Prune when estimated record count or file size exceeds thresholds.
             // Once estimatedRecordCount > MAX_RECORDS, pruneInternal() runs on EVERY
@@ -127,14 +117,6 @@ class IosExecutionHistoryStore : ExecutionHistoryStore {
 
     // ── Private helpers ────────────────────────────────────────────────────────
 
-    private fun readAllLines(): List<String> {
-        val path = historyFileURL.path ?: return emptyList()
-        if (!fileManager.fileExistsAtPath(path)) return emptyList()
-        val content = NSString.stringWithContentsOfFile(path, encoding = NSUTF8StringEncoding, error = null)
-            ?: return emptyList()
-        return (content as String).lines().filter { it.isNotBlank() }
-    }
-
     private fun checkFreeSpace(url: NSURL): Long {
         val path = url.path ?: return 0L
         val attributes = fileManager.attributesOfFileSystemForPath(path, error = null) ?: return 0L
@@ -155,18 +137,13 @@ class IosExecutionHistoryStore : ExecutionHistoryStore {
     }
 
     private suspend fun pruneInternal() {
-        val lines = readAllLines()
+        val path = historyFileURL.path ?: return
+        val lines = readLines(path)
         if (lines.size <= ExecutionHistoryStore.MAX_RECORDS) return
 
         val kept = lines.takeLast(ExecutionHistoryStore.MAX_RECORDS)
-        val newContent = kept.joinToString("\n") + "\n"
         IosFileCoordinator.coordinate(historyFileURL, write = true) { safeUrl ->
-            val path = safeUrl.path ?: return@coordinate
-            val nsContent = newContent as NSString
-            memScoped {
-                val errorPtr = alloc<ObjCObjectVar<NSError?>>()
-                nsContent.writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding, error = errorPtr.ptr)
-            }
+            replaceLines(safeUrl.path ?: return@coordinate, kept)
         }
         Logger.d(LogTags.SCHEDULER, "ExecutionHistory pruned: kept ${kept.size} records")
     }

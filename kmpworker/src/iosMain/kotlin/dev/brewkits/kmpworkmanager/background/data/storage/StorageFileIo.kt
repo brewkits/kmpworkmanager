@@ -18,6 +18,7 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileManagerItemReplacementWithoutDeletingBackupItem
 import platform.Foundation.NSFileProtectionCompleteUntilFirstUserAuthentication
 import platform.Foundation.NSFileProtectionKey
+import platform.Foundation.NSISOLatin1StringEncoding
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
 import platform.Foundation.NSUUID
@@ -146,6 +147,11 @@ internal class StorageFileIo(
                 encoding = NSUTF8StringEncoding,
                 error = errorPtr.ptr
             )
+            // Every readable file is valid Latin-1. So this one is damaged, not locked, and waiting would
+            // not help. The caller finds out when it parses the empty text.
+            if (result == null && NSString.stringWithContentsOfFile(path, NSISOLatin1StringEncoding, null) != null) {
+                return@memScoped ""
+            }
             // Check NSError so callers can distinguish "file not found"
             // from "file exists but unreadable" (iCloud placeholder, permissions, etc.)
             errorPtr.value?.let { error ->
@@ -170,10 +176,9 @@ internal class StorageFileIo(
      * the transaction log) carries the same risk, so the fix applies here unconditionally
      * rather than only to the queue.
      *
-     * Falls back to a direct (non-atomic) write if the target does not exist yet — there
-     * is nothing to atomically replace on a first write — or in test mode, matching this
-     * function's prior `atomically = !isTestMode` behavior (tests intentionally trade
-     * atomicity for speed).
+     * `writeToFile` is used if the target does not exist yet, as there is nothing to replace, and in
+     * test mode, where it is faster. It is atomic too: a reader that sees half a file takes it for damaged
+     * and deletes it.
      */
     fun writeStringToFile(url: NSURL, content: String) {
         // Log instead of silent return — caller assumes write succeeded
@@ -192,7 +197,7 @@ internal class StorageFileIo(
                 val errorPtr = alloc<ObjCObjectVar<NSError?>>()
                 val success = nsString.writeToFile(
                     path,
-                    atomically = !isTestMode,
+                    atomically = true,
                     encoding = NSUTF8StringEncoding,
                     error = errorPtr.ptr
                 )

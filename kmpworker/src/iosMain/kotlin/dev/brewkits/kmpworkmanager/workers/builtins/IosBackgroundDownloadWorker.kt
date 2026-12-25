@@ -26,11 +26,12 @@ import dev.brewkits.kmpworkmanager.workers.utils.SecurityValidator
  *
  * `HttpDownloadWorker` runs inside the chain executor's coroutine — bounded by the
  * BGTaskScheduler budget (~30s). `IosBackgroundDownloadWorker` instead delegates to the
- * iOS background URL session daemon, which can run for hours, survives full app
- * termination, and is automatically resumed on network change. Use this when:
+ * iOS background URL session daemon, which can run for hours, survives the system
+ * terminating the app, and is automatically resumed on network change. Use this when:
  *
  * - File size is large (>10 MB).
- * - The download must complete even if the user force-quits the app.
+ * - The download must complete even if the system terminates the app. (If the *user*
+ *   force-quits it, iOS cancels the transfer.)
  * - The user is on a flaky network (the daemon handles reconnects).
  *
  * Use [HttpDownloadWorker] for small / immediate downloads where chain step semantics

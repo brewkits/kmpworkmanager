@@ -11,6 +11,8 @@ import kotlinx.serialization.json.JsonElement
  * @property headers Optional HTTP headers
  * @property requestBody Optional JSON request body (will be serialized automatically)
  * @property timeoutMs Request timeout in milliseconds (default: 60000ms = 1 minute)
+ * @property hmacSigning Optional HMAC-SHA256 request signing — see [HmacSigningConfig].
+ * @property tokenRefresh Optional token refresh on `401` — see [TokenRefreshConfig].
  */
 @Serializable
 data class HttpSyncConfig(
@@ -18,7 +20,9 @@ data class HttpSyncConfig(
     val method: String = "POST",
     val headers: Map<String, String>? = null,
     val requestBody: JsonElement? = null,
-    val timeoutMs: Long = 60000
+    val timeoutMs: Long = 60000,
+    val hmacSigning: HmacSigningConfig? = null,
+    val tokenRefresh: TokenRefreshConfig? = null
 ) {
     val httpMethod: HttpMethod
         get() = HttpMethod.fromString(method)

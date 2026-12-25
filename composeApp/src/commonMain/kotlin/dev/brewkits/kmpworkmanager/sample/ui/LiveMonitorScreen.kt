@@ -246,9 +246,14 @@ fun LiveMonitorScreen(
 private fun ObserveAndQueryDemoCard(scheduler: BackgroundTaskScheduler) {
     var taskIdInput by remember { mutableStateOf("demo-quick-sync") }
     var observedState by remember { mutableStateOf<TaskState?>(null) }
-    var isObserving by remember { mutableStateOf(false) }
+    var observedId by remember { mutableStateOf<String?>(null) }
     var queryResults by remember { mutableStateOf<List<String>>(emptyList()) }
     val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(observedId) {
+        observedState = null
+        observedId?.let { id -> scheduler.observeTaskState(id).collect { observedState = it } }
+    }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -270,17 +275,10 @@ private fun ObserveAndQueryDemoCard(scheduler: BackgroundTaskScheduler) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = {
-                        isObserving = true
-                        coroutineScope.launch {
-                            scheduler.observeTaskState(taskIdInput).collect { state ->
-                                observedState = state
-                            }
-                        }
-                    },
-                    enabled = !isObserving
+                    onClick = { observedId = taskIdInput },
+                    enabled = taskIdInput != observedId
                 ) {
-                    Text(if (isObserving) "Observing..." else "observeTaskState()")
+                    Text(if (taskIdInput == observedId) "Observing..." else "observeTaskState()")
                 }
                 OutlinedButton(
                     onClick = {
@@ -295,7 +293,7 @@ private fun ObserveAndQueryDemoCard(scheduler: BackgroundTaskScheduler) {
             }
             observedState?.let { state ->
                 Text(
-                    "Live state for '$taskIdInput': ${state::class.simpleName}",
+                    "Live state for '$observedId': ${state::class.simpleName}",
                     style = MaterialTheme.typography.bodyMedium
                 )
             }

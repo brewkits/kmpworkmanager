@@ -33,7 +33,7 @@ class AndroidExecutionHistoryStore(context: Context) : ExecutionHistoryStore {
                     return@withContext
                 }
 
-                historyFile.appendText(json.encodeToString(record) + "\n")
+                historyFile.appendLine(json.encodeToString(record))
                 
                 if (historyFile.length() > 512 * 1024L) { 
                     pruneIfNeeded()

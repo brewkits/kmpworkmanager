@@ -2,6 +2,7 @@ package dev.brewkits.kmpworkmanager.background.data
 
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainDefinitionStore
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainQueueRepository
+import dev.brewkits.kmpworkmanager.background.data.storage.ChainWake
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainProgressStore
 import dev.brewkits.kmpworkmanager.background.data.storage.StorageMaintenance
 import dev.brewkits.kmpworkmanager.background.data.storage.StorageFileIo
@@ -12,6 +13,7 @@ import dev.brewkits.kmpworkmanager.background.domain.TaskRequest
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import kotlinx.cinterop.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -60,11 +62,13 @@ internal data class DynamicQueueConstraintSummary(
     val chargingRequiredCount: Int,
     /**
      * Earliest epoch-ms the master dispatcher should be re-requested, derived from pending
-     * tasks' backoff floors ([DynamicTaskDispatcher.META_NEXT_RETRY_EARLIEST_MS]).
+     * tasks' floors: a retry backoff ([DynamicTaskDispatcher.META_NEXT_RETRY_EARLIEST_MS]) or
+     * a constraint recheck ([DynamicTaskDispatcher.META_CONSTRAINT_RECHECK_MS]), whichever of
+     * the two is later for that task.
      *
      * `null` means "now" — at least one pending task has no floor (or none are pending), so
      * the dispatcher should be woken as soon as possible rather than waiting out some other
-     * task's backoff. Only when EVERY pending task has an unexpired floor does this hold the
+     * task's wait. Only when EVERY pending task has an unexpired floor does this hold the
      * minimum of those floors, so the dispatcher isn't woken early just to find nothing
      * runnable and burn BGTask quota re-scheduling itself.
      */
@@ -134,7 +138,14 @@ public data class IosFileStorageConfig(
  * ```
  */
 @OptIn(ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
-public class IosFileStorage(
+public class IosFileStorage
+@Deprecated(
+    "The library's storage internals; will no longer be public in 4.0. Creating one also starts " +
+        "maintenance that deletes old files. To read scheduled tasks from an extension, use " +
+        "IosSharedTaskReader.open(appGroupIdentifier).",
+    level = DeprecationLevel.WARNING
+)
+constructor(
     private val config: IosFileStorageConfig = IosFileStorageConfig(),
     private val baseDirectory: NSURL? = null  // null = use AppSupport/dev.brewkits.kmpworkmanager
 ) {
@@ -303,6 +314,7 @@ public class IosFileStorage(
          * - Minimal performance impact (flush still batched)
          */
 
+        private const val ORPHAN_AGE_SECONDS = 7 * 86_400.0
         private const val BASE_DIR_NAME = "dev.brewkits.kmpworkmanager"
         private const val QUEUE_FILE_NAME = "queue.jsonl"
         private const val CHAINS_DIR_NAME = "chains"
@@ -378,24 +390,7 @@ public class IosFileStorage(
         // so gating only the auto-launch costs no coverage. Production is unaffected.
         if (!dev.brewkits.kmpworkmanager.utils.IosTestEnvironment.isTestEnvironment) {
         backgroundScope.launch {
-            // NOTE: the queue-size counters are deliberately NOT eagerly initialized here.
-            //
-            // This background job runs on Dispatchers.Default and would otherwise race with
-            // enqueueTask, which is non-atomic across its disk write and its counter update:
-            // enqueueTask appends to the queue file FIRST, then decides whether to seed the
-            // counter from disk (when UNINITIALIZED) or incrementAndGet() (when already set).
-            // If this job read the queue size in that window — after the append but before
-            // enqueueTask updated the counter — it would seed the counter to the new disk
-            // size (already counting the appended item); enqueueTask would then take the
-            // "else" branch and increment again, double-counting that item (counter = N+1
-            // for N items on disk). getTasksQueueSize() then over-reports by one, and the
-            // dispatcher / FIFO / retry-cap assertions fail intermittently (observed as a
-            // flaky 5-test cluster on loaded CI runners, never locally).
-            //
-            // Eager initialization is redundant anyway: enqueueTask and getTasksQueueSize
-            // both lazily seed the counter from disk on first use when it is UNINITIALIZED,
-            // and dequeueTask is a no-op on the counter while UNINITIALIZED. Removing the
-            // only concurrent writer makes the counter math deterministic.
+            cleanupOrphanedTaskMetadata()
             val hoursSinceLastMaintenance = maintenance.hoursSinceLastMaintenance()
 
             if (hoursSinceLastMaintenance >= 24) {
@@ -423,6 +418,31 @@ public class IosFileStorage(
 
     /** Enqueue a single task ID onto the dynamic-task queue. */
     suspend fun enqueueTask(id: String) = chainQueue.enqueueTask(id)
+
+    internal suspend fun takeChain(): String? = chainQueue.takeChain()
+
+    internal suspend fun finishChain(chainId: String) = chainQueue.finishChain(chainId)
+
+    internal suspend fun isChainPending(chainId: String): Boolean = chainQueue.isChainPending(chainId)
+
+    internal suspend fun restoreInterruptedChains() = chainQueue.restoreInterruptedChains()
+
+    internal suspend fun getNextChainWake(): ChainWake? = chainQueue.getNextChainWake()
+
+    internal suspend fun putBackChain(chainId: String) = chainQueue.putBackChain(chainId)
+
+    internal suspend fun takeTask(): String? = chainQueue.takeTask()
+
+    internal suspend fun finishTask(id: String) = chainQueue.finishTask(id)
+
+    internal suspend fun isTaskPending(id: String): Boolean = chainQueue.isTaskPending(id)
+
+    internal suspend fun restoreInterruptedTasks() = chainQueue.restoreInterruptedTasks()
+
+    /** Identifies a task across all instances that use the same directory. */
+    internal fun runKey(taskId: String): String = "${baseDir.path} $taskId"
+
+    internal suspend fun putBackTask(id: String) = chainQueue.putBackTask(id)
 
     /** Dequeue the next dynamic task ID, or null when that queue is empty. */
     suspend fun dequeueTask(): String? = chainQueue.dequeueTask()
@@ -499,15 +519,54 @@ public class IosFileStorage(
     fun cleanupStaleDeletedMarkers() = chainDefinitionStore.cleanupStaleDeletedMarkers()
 
     /**
-     * Perform periodic maintenance tasks: stale marker cleanup and metadata cleanup.
-     * Called from the init block with a startup delay to avoid blocking app launch.
+     * Removes stale deleted markers and records that maintenance ran.
+     * Task metadata is handled by [cleanupOrphanedTaskMetadata], which has to suspend.
      */
-    fun performMaintenanceTasks() = maintenance.runMaintenance(
-        listOf(
-            { cleanupStaleDeletedMarkers() },
-            { cleanupStaleMetadata(olderThanDays = 7) }
-        )
-    )
+    fun performMaintenanceTasks() = maintenance.runMaintenance(listOf { cleanupStaleDeletedMarkers() })
+
+    /**
+     * Deletes metadata of one-time tasks that nothing will run any more, once it is a week old.
+     *
+     * Age alone says little, since iOS may not wake an app for weeks. These are kept:
+     *  - periodic tasks: they run until cancelled, and [NativeTaskScheduler.cancel] deletes them;
+     *  - tasks in the dynamic queue;
+     *  - tasks with their own Info.plist identifier: only iOS knows whether one is pending, and
+     *    there are too few of them to accumulate;
+     *  - exact alarms, until a week after they were due, for the catch-up at the next app start.
+     */
+    @Suppress("TooGenericExceptionCaught") // Housekeeping must not take the app launch down.
+    internal suspend fun cleanupOrphanedTaskMetadata(
+        dedicatedTaskIds: Set<String> = InfoPlistReader.readPermittedTaskIds()
+    ) {
+        // An app extension has no identifiers of its own and cannot tell which are in use.
+        if (dedicatedTaskIds.isEmpty()) return
+        try {
+            val cutoff = NSDate().dateByAddingTimeInterval(-ORPHAN_AGE_SECONDS)
+            val old = taskMetadataStore.oneTimeTaskIdsWrittenBefore(cutoff)
+            if (old.isEmpty()) return
+            // Read after listing: a task queued since then is in it.
+            val queued = chainQueue.getQueuedTaskIds() ?: run {
+                Logger.w(LogTags.SCHEDULER, "Task queue not fully readable, keeping all task metadata")
+                return
+            }
+            val waiting = dedicatedTaskIds + queued
+            val orphans = old.filter { it !in waiting && !isExactAlarmStillUseful(it, cutoff) }
+            orphans.forEach { taskMetadataStore.deleteOneTimeMetadataWrittenBefore(it, cutoff) }
+            if (orphans.isNotEmpty()) {
+                Logger.i(LogTags.SCHEDULER, "Deleted metadata of ${orphans.size} task(s) that nothing will run")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(LogTags.SCHEDULER, "Task metadata cleanup failed", e)
+        }
+    }
+
+    private fun isExactAlarmStillUseful(id: String, cutoff: NSDate): Boolean {
+        val meta = loadTaskMetadata(id, periodic = false)
+        val dueMs = meta?.takeIf { it["exactAlarm"] == "true" }?.get("targetTime")?.toLongOrNull()
+        return dueMs != null && dueMs / 1000.0 > cutoff.timeIntervalSince1970
+    }
 
     /**
      * Returns true when maintenance is overdue based on the given hour interval.
@@ -586,6 +645,8 @@ public class IosFileStorage(
      */
     fun loadChainProgress(chainId: String): ChainProgress? = progressStore.loadChainProgress(chainId)
 
+    internal fun hasChainProgressFile(chainId: String): Boolean = progressStore.hasFile(chainId)
+
     /**
      * Returns `true` (and clears the flag) if this chain's progress file was deleted by
      * self-healing corruption recovery since this process started.
@@ -654,6 +715,9 @@ public class IosFileStorage(
     fun deleteTaskMetadata(id: String, periodic: Boolean) =
         taskMetadataStore.deleteTaskMetadata(id, periodic)
 
+    /** True if the task is there but iOS does not let the app read it now. */
+    internal fun isTaskMetadataUnreadable(id: String): Boolean = taskMetadataStore.isUnreadable(id)
+
     /**
      * Finds standalone (non-chain) task IDs whose stored metadata matches [workerClassName]
      * or carries [tag], scanning both the one-time and periodic metadata directories.
@@ -670,7 +734,7 @@ public class IosFileStorage(
         tag: String? = null
     ): List<Pair<String, Boolean>> = taskMetadataStore.findTaskIdsByWorkerOrTag(workerClassName, tag)
 
-    /** Cleanup stale metadata older than [olderThanDays] days. */
+    /** Deletes all metadata older than [olderThanDays] days, even that of tasks still scheduled. */
     fun cleanupStaleMetadata(olderThanDays: Int = 7) =
         taskMetadataStore.cleanupStaleMetadata(olderThanDays)
 
@@ -792,3 +856,9 @@ internal fun String.decodeFromPathComponent(): String {
     return replace("%2F", "/").replace("%25", "%")
 }
 
+/** The library's own way to create storage, so that only callers outside it see the deprecation. */
+@Suppress("DEPRECATION")
+internal fun createFileStorage(
+    config: IosFileStorageConfig = IosFileStorageConfig(),
+    baseDirectory: NSURL? = null
+): IosFileStorage = IosFileStorage(config, baseDirectory)

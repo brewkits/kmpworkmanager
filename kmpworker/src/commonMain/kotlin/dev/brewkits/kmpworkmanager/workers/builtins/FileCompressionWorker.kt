@@ -68,3 +68,23 @@ class FileCompressionWorker : Worker {
  * @return WorkerResult with compression details (original size, compressed size, compression ratio)
  */
 internal expect suspend fun platformCompress(config: FileCompressionConfig): WorkerResult
+
+/** Whether [name] matches one of the glob [patterns]: `*` is any text, `?` any one character. Ignores case. */
+internal fun isExcluded(name: String, patterns: List<String>?): Boolean = patterns.orEmpty().any { pattern ->
+    val regex = pattern.map { if (it == '*') ".*" else if (it == '?') "." else Regex.escape(it.toString()) }
+    Regex(regex.joinToString(""), RegexOption.IGNORE_CASE).matches(name)
+}
+
+/** The archive is written here and moved to its final name only once it is complete. */
+internal fun partialArchivePath(outputPath: String): String = "$outputPath.partial"
+
+/**
+ * Why this pair of absolute, symlink-free paths would lose data, or `null` if it is safe: the archive
+ * would replace its own input, or be deleted together with the folder it was written into.
+ */
+internal fun unsafeCompressionPaths(input: String, output: String, deleteOriginal: Boolean): String? = when {
+    input == output -> "Output path is the input itself: $output"
+    deleteOriginal && output.startsWith("$input/") ->
+        "deleteOriginal would delete the archive, because it is written inside the input folder: $output"
+    else -> null
+}

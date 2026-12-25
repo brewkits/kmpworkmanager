@@ -4,6 +4,7 @@ import dev.brewkits.kmpworkmanager.background.domain.TelemetryHook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,7 +77,7 @@ object TaskStatsManager {
 
             override fun onTaskStarted(event: TelemetryHook.TaskStartedEvent) {
                 delegate?.onTaskStarted(event)
-                scope.launch {
+                events.trySend {
                     recordTaskStart(
                         taskId = executionKey(event.taskName, event.chainId, event.stepIndex),
                         taskName = event.taskName.substringAfterLast('.')
@@ -86,7 +87,7 @@ object TaskStatsManager {
 
             override fun onTaskCompleted(event: TelemetryHook.TaskCompletedEvent) {
                 delegate?.onTaskCompleted(event)
-                scope.launch {
+                events.trySend {
                     complete(
                         key = executionKey(event.taskName, event.chainId, event.stepIndex),
                         name = event.taskName,
@@ -98,14 +99,9 @@ object TaskStatsManager {
 
             override fun onTaskFailed(event: TelemetryHook.TaskFailedEvent) {
                 delegate?.onTaskFailed(event)
-                scope.launch {
-                    complete(
-                        key = executionKey(event.taskName, event.chainId, event.stepIndex),
-                        name = event.taskName,
-                        success = false,
-                        durationMs = event.durationMs
-                    )
-                }
+                // A failure was counted by onTaskCompleted, which comes first. Only an attempt that will be
+                // repeated ends with this call alone, and it is no longer active.
+                events.trySend { stopTracking(executionKey(event.taskName, event.chainId, event.stepIndex)) }
             }
 
             override fun onChainCompleted(event: TelemetryHook.ChainCompletedEvent) {
@@ -140,7 +136,12 @@ object TaskStatsManager {
         recordTaskComplete(taskId = key, success = success, duration = durationMs)
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // One coroutine takes the events in their order. With one for each event, an end could overtake its start.
+    private val events = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { for (event in events) event() }
+    }
 
     private val _stats = MutableStateFlow(TaskStats())
     private val _recentExecutions = MutableStateFlow<List<TaskExecution>>(emptyList())
@@ -175,12 +176,19 @@ object TaskStatsManager {
         }
     }
 
-    /**
-     * Record a task completing
-     */
     private suspend fun isTracking(taskId: String): Boolean =
         mutex.withLock { activeExecutions.containsKey(taskId) }
 
+    private suspend fun stopTracking(taskId: String) {
+        mutex.withLock {
+            activeExecutions.remove(taskId)
+            _stats.value = _stats.value.copy(activeCount = activeExecutions.size)
+        }
+    }
+
+    /**
+     * Record a task completing
+     */
     suspend fun recordTaskComplete(taskId: String, success: Boolean, duration: Long) {
         mutex.withLock {
             val startExecution = activeExecutions.remove(taskId)

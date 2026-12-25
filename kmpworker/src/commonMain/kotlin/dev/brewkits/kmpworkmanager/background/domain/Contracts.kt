@@ -11,8 +11,9 @@ import kotlinx.serialization.Serializable
  * platform support and scheduling characteristics.
  *
  * Platform Support Matrix:
- * - Periodic, OneTime, Exact, Windowed: ✅ Android ✅ iOS
- * - ContentUri, Battery*, Storage*, DeviceIdle: ✅ Android only
+ * - Periodic, OneTime, Windowed: ✅ Android ✅ iOS
+ * - Exact: ✅ Android, ⚠️ iOS shows a notification by default, see [ExactAlarmIOSBehavior]
+ * - ContentUri: ✅ Android only
  *
  * **Note on Windowed (iOS)**: iOS's BGTaskScheduler only accepts `earliest`, via
  * `earliestBeginDate`, so the OS cannot be asked to run the task *before* `latest` — it still
@@ -119,11 +120,15 @@ enum class SystemConstraint {
  *     platform's pre-3.0.2 unset behavior: Android is uncapped (WorkManager quota/backoff
  *     governs the upper bound); iOS falls back to its own defaults (5 attempts for single
  *     tasks, a budget of 3 whole-chain retries).
- *   - Explicit `>= 0` → honored on both platforms.
+ *   - Explicit `>= 0` → honored on both platforms. `Int.MAX_VALUE` means no limit.
  *   - Android: stamped into the WorkRequest input and enforced in `BaseKmpWorker`, since
  *     WorkManager has no native max-retry API.
  *   - iOS: for chains, resolved into the chain-level retry budget (`ChainProgress.maxRetries`);
  *     for single tasks, persisted into task metadata and enforced by the dynamic dispatcher.
+ *
+ * @property allowWhileIdle Has no effect at present.
+ * @property qos Has no effect at present.
+ * @property extras Has no effect at present.
  */
 @Serializable
 data class Constraints(
@@ -140,6 +145,17 @@ data class Constraints(
     val exactAlarmIOSBehavior: ExactAlarmIOSBehavior = ExactAlarmIOSBehavior.SHOW_NOTIFICATION,
     val extras: Map<String, String> = emptyMap()
 )
+
+/**
+ * Total runs allowed by [Constraints.maxRetries] (`N` retries → `N + 1` runs), or `null` when it
+ * is unset. Stops at [Int.MAX_VALUE]: a plain `+ 1` would wrap to a negative cap, and a task
+ * asked to retry forever would be abandoned after its first run.
+ */
+internal fun attemptCapFor(maxRetries: Int): Int? = when {
+    maxRetries < 0 -> null
+    maxRetries == Int.MAX_VALUE -> Int.MAX_VALUE
+    else -> maxRetries + 1
+}
 
 /**
  * Backoff policy for task retry behavior.
@@ -196,8 +212,15 @@ enum class ExistingPolicy {
  * Result of a task scheduling operation.
  */
 enum class ScheduleResult {
+    /** Scheduled, or left as it was with [ExistingPolicy.KEEP]. */
     ACCEPTED,
+
+    /** Not scheduled: the platform cannot do it, does not permit it, or refused it. The log has the reason. */
     REJECTED_OS_POLICY,
+
+    /** The window of [TaskTrigger.Windowed] is over. */
     DEADLINE_ALREADY_PASSED,
+
+    /** Not returned at present. */
     THROTTLED
 }

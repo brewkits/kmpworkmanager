@@ -56,6 +56,35 @@ The guard against `Build.VERSION.SDK_INT >= 35` is required —
 `FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING` is API 35+; declaring it on older
 devices is a no-op at best, a crash at worst.
 
+The library always creates `KmpHeavyWorker`, so tell WorkManager to use your class instead. Put your factory before
+`KmpWorkerFactory`, and call this before `KmpWorkManager.initialize`:
+
+```kotlin
+class TranscodeFactory(private val workers: AndroidWorkerFactory) : androidx.work.WorkerFactory() {
+    override fun createWorker(
+        appContext: Context,
+        workerClassName: String,
+        workerParameters: WorkerParameters
+    ): ListenableWorker? =
+        if (workerClassName == KmpHeavyWorker::class.java.name) {
+            TranscodeWorker(appContext, workerParameters, workers)
+        } else {
+            null
+        }
+}
+
+val workers = AndroidWorkerFactoryGenerated()
+val factory = DelegatingWorkerFactory()
+factory.addFactory(TranscodeFactory(workers))
+factory.addFactory(KmpWorkerFactory(workers))
+WorkManager.initialize(context, Configuration.Builder().setWorkerFactory(factory).build())
+KmpWorkManager.initialize(context, workers)
+```
+
+WorkManager's own initialization has to be [switched off](platform-setup.md#workmanager) for this. Your class now runs
+all heavy tasks. If they need different types, look at `inputData.getString("workerClassName")` in
+`foregroundServiceType`.
+
 ## 2. Host app manifest snippets
 
 ### `mediaProcessing` (Android 15+ transcoding)
@@ -116,20 +145,25 @@ if (Build.VERSION.SDK_INT >= 34 && ActivityCompat.checkSelfPermission(
     // Don't schedule — system would kill the service immediately.
     return
 }
-scheduler.enqueueTask(/* ... */)
+scheduler.enqueue(
+    id = "capture",
+    trigger = TaskTrigger.OneTime(),
+    workerClassName = "CaptureWorker",
+    constraints = Constraints(isHeavyTask = true)
+)
 ```
 
-## 4. Android 15 `dataSync` 6-hour cap
+## 4. Android 15: 6 hours a day
 
-Android 15 enforces a cumulative 6-hour-per-day cap on `dataSync` FGS runtime.
-When the cap is hit:
+For apps that target Android 15, all `dataSync` services of an app together may run 6 hours in 24 hours. The same goes
+for `mediaProcessing`, counted separately. The time starts anew when the user brings the app to the foreground.
 
-- `setForeground()` throws `ForegroundServiceTypeException` on subsequent runs.
-- WorkManager marks the work as `FAILED` (does NOT retry).
+- When the time is up, WorkManager stops the service and the task: your worker is cancelled, and the task is tried again
+  later. That does not count for `maxRetries`. Up to 3.5.1, which came with WorkManager 2.9, **the app crashed**.
+- Until then, a heavy task cannot start its service when the app is in the background. Such an attempt does count, so a
+  low `maxRetries` may be used up before the time starts anew.
 
-For long-running uploads (camera RAW backup), prefer chunked work + a constraint
-on `requiresUnmeteredNetwork` so each worker instance is short-lived. The
-6-hour clock resets at midnight device-local time.
+It is better not to get there: split long work into several tasks.
 
 ## 5. Manifest type bitmask
 
@@ -153,10 +187,11 @@ Integration testing approach:
 2. `adb shell cmd appops set <pkg> START_FOREGROUND deny` to simulate a denied FGS.
 3. `adb shell dumpsys activity processes <pkg>` after scheduling — check the
    `foregroundServiceType` field on the running service.
-4. For Android 15 6-hour cap testing: `adb shell device_config put activity_manager_native_boot fgs_data_sync_max_duration_ms 60000` (drops the cap to 1 minute for the next boot).
+4. For Android 15 6-hour cap testing: `adb shell am compat enable FGS_INTRODUCE_TIME_LIMITS <pkg>`,
+   then `adb shell device_config put activity_manager data_sync_fgs_timeout_duration 60000` (1 minute).
 
 ## See also
 
 - [Android docs — Foreground service types](https://developer.android.com/about/versions/14/changes/fgs-types-required)
-- [Android 15 dataSync cap](https://developer.android.com/about/versions/15/changes/datasync-timeout)
+- [Android docs — Foreground service timeouts](https://developer.android.com/develop/background-work/services/fgs/timeout)
 - `KmpHeavyWorker.foregroundServiceType` KDoc — overrideable in subclasses

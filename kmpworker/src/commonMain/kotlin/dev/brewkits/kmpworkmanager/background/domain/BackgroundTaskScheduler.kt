@@ -60,9 +60,6 @@ interface BackgroundTaskScheduler {
      * scheduler.cancelByTag("user-123")
      * ```
      *
-     * **Not supported for [TaskTrigger.Exact]** on Android: exact alarms run through
-     * `AlarmManager` rather than WorkManager and are not tag-indexed. Cancel those by id.
-     *
      * Has a no-op default so that adding this method does not break existing third-party
      * implementations of this interface (test doubles in particular). Real schedulers
      * override it; the default logs nothing and cancels nothing.
@@ -141,7 +138,8 @@ interface BackgroundTaskScheduler {
      * **Android**: wraps `WorkManager.getWorkInfosForUniqueWorkFlow(id)` — precise and live,
      * the same durable tracking WorkManager itself relies on. Emits [TaskState.Unknown]
      * immediately if `id` has no `WorkInfo` at all (never scheduled, or its history already
-     * aged out of WorkManager's own retention).
+     * aged out of WorkManager's own retention). An exact alarm is [TaskState.Enqueued] until it
+     * goes off and [TaskState.Unknown] when its work is done.
      *
      * **iOS**: has no OS-level "is this specific task executing right now" API —
      * `BGTaskScheduler` only exposes *future pending* requests, never current execution.

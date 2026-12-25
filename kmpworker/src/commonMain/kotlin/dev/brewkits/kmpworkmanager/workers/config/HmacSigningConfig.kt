@@ -3,8 +3,9 @@ package dev.brewkits.kmpworkmanager.workers.config
 import kotlinx.serialization.Serializable
 
 /**
- * HMAC-SHA256 request signing, applied by [dev.brewkits.kmpworkmanager.workers.builtins.HttpRequestWorker]
- * before a request is sent. Mirrors the Flutter `native_workmanager` `request_signing.dart`
+ * HMAC-SHA256 request signing, applied by the HTTP workers in `kmpworkmanager-http`
+ * before each request is sent (every chunk of a parallel download is signed separately).
+ * Mirrors the Flutter `native_workmanager` `request_signing.dart`
  * config so a payload shared between the two scheduling layers parses identically.
  *
  * The canonical string signed is:
@@ -28,7 +29,7 @@ import kotlinx.serialization.Serializable
  *   `null` (default) sends the raw hex digest with no prefix.
  * @property signBody When `true` (default), the request body is included in the canonical
  *   string. Set `false` for GET/DELETE requests with no body, or when the body is streamed
- *   and unavailable at signing time.
+ *   and unavailable at signing time — the upload workers require it to be `false`.
  * @property includeTimestamp When `true` (default), a millisecond epoch timestamp is
  *   included in the canonical string and also sent in [timestampHeaderName], letting the
  *   receiving server reject stale/replayed requests. Set `false` for servers whose

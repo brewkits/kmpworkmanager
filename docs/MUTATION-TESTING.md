@@ -1,5 +1,7 @@
 # Mutation Testing Guide
 
+> Not set up in this project. These are notes on how it could be done.
+
 Mutation testing for KMP WorkManager to ensure test suite quality.
 
 ---

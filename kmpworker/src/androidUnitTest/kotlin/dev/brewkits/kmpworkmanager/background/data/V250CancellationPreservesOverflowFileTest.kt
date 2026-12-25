@@ -10,6 +10,8 @@ import dev.brewkits.kmpworkmanager.background.domain.AndroidWorkerFactory
 import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -107,7 +109,10 @@ class CancellingTestWorker(
     override suspend fun doWork(): androidx.work.ListenableWorker.Result = doWorkInternal()
 
     override suspend fun performWork(workerClassName: String, inputJson: String?): WorkerResult {
-        throw CancellationException("Simulated WorkManager preempt (Doze / stop / constraint)")
+        // WorkManager cancels the coroutine. The exception alone would be the worker's own, a failure.
+        val preempt = CancellationException("Simulated WorkManager preempt (Doze / stop / constraint)")
+        currentCoroutineContext().cancel(preempt)
+        throw preempt
     }
 
     private object NoopFactory : AndroidWorkerFactory {

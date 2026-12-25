@@ -15,17 +15,11 @@ import dev.brewkits.kmpworkmanager.utils.LogTags
  * **Usage:**
  * 1. Extend this class in your app
  * 2. Override [handleAlarm] to implement your custom logic
- * 3. Register in AndroidManifest.xml:
+ * 3. Register in AndroidManifest.xml. It needs no intent filter:
  * ```xml
- * <receiver
- *     android:name=".MyAlarmReceiver"
- *     android:enabled="true"
- *     android:exported="false">
- *     <intent-filter>
- *         <action android:name="android.intent.action.BOOT_COMPLETED" />
- *     </intent-filter>
- * </receiver>
+ * <receiver android:name=".MyAlarmReceiver" android:exported="false" />
  * ```
+ * 4. Return it from `getAlarmReceiverClass()` in a subclass of [NativeTaskScheduler], and use that scheduler.
  *
  * **Example:**
  * ```kotlin
@@ -53,10 +47,6 @@ import dev.brewkits.kmpworkmanager.utils.LogTags
  *                     }
  *                 worker.doWork(inputJson)
  *             } finally {
- *                 // Remove alarm metadata only once work is confirmed done — removing it
- *                 // earlier (e.g. at onReceive time) loses the task permanently if the
- *                 // process is killed before this point.
- *                 AlarmStore.remove(context, taskId)
  *                 pendingResult.finish() // Always release the BroadcastReceiver
  *             }
  *         }
@@ -73,15 +63,16 @@ abstract class AlarmReceiver : BroadcastReceiver() {
          * Intent extra keys for alarm data.
          *
          * [EXTRA_INPUT_JSON] carries inline JSON (≤ 8 KB).
-         * [EXTRA_INPUT_JSON_FILE] carries a file path for JSON that exceeds the inline
-         * threshold. [NativeTaskScheduler] automatically selects the right key at scheduling
-         * time; [onReceive] resolves the file and passes the full content to [handleAlarm].
+         * [EXTRA_INPUT_JSON_FILE] carries a file path for larger JSON in alarms that a version
+         * before 3.5.2 scheduled. Now [onReceive] reads it from the library's own storage.
+         * Either way it passes the full content to [handleAlarm].
          * Host app code never needs to read these keys directly.
          */
         const val EXTRA_TASK_ID = "dev.brewkits.kmpworkmanager.TASK_ID"
         const val EXTRA_WORKER_CLASS = "dev.brewkits.kmpworkmanager.WORKER_CLASS"
         const val EXTRA_INPUT_JSON = "dev.brewkits.kmpworkmanager.INPUT_JSON"
         const val EXTRA_INPUT_JSON_FILE = "dev.brewkits.kmpworkmanager.INPUT_JSON_FILE"
+        internal const val EXTRA_INPUT_IN_STORE = "dev.brewkits.kmpworkmanager.INPUT_IN_STORE"
 
         /**
          * Notification channel ID for alarm notifications
@@ -127,42 +118,25 @@ abstract class AlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        // Resolve inputJson: prefer overflow file (large JSON) over inline extra.
-        // NativeTaskScheduler writes the overflow file and puts its path in EXTRA_INPUT_JSON_FILE
-        // when the JSON exceeds 8 KB, to avoid TransactionTooLargeException in the Binder layer.
-        //
-        // IMPORTANT: The overflow file is NOT deleted here. It is passed to handleAlarm() via
-        // overflowFilePath so the worker can delete it in its finally block after the work
-        // completes or fails permanently. Deleting before work completes would destroy the
-        // input data if the process is killed mid-execution (no WorkManager retry for alarms).
-        // If handleAlarm() never deletes the file, cleanupZombieInputFiles() will remove it
-        // after ZOMBIE_FILE_MAX_AGE_MS (default 24 h).
+        // The file is NOT deleted here but by handleAlarm(), after the work is done.
         val overflowFilePath: String? = intent.getStringExtra(EXTRA_INPUT_JSON_FILE)
-        val inputJson: String? = overflowFilePath?.let { filePath ->
-            try {
-                val file = java.io.File(filePath)
-                val content = if (file.exists()) file.readText() else null
-                if (content == null) Logger.w(LogTags.ALARM, "Alarm overflow file missing: $filePath")
-                content
-            } catch (e: Exception) {
-                Logger.e(LogTags.ALARM, "Failed to read alarm overflow file: $filePath", e)
-                null
-            }
-        } ?: intent.getStringExtra(EXTRA_INPUT_JSON)
+        val isStored = overflowFilePath != null || intent.getBooleanExtra(EXTRA_INPUT_IN_STORE, false)
+        val inputJson = when {
+            !isStored -> intent.getStringExtra(EXTRA_INPUT_JSON)
+            else -> overflowFilePath?.let(::readOverflowFile) ?: AlarmStore.find(context, taskId)?.inputJson
+        }
+        if (isStored && inputJson == null) {
+            Logger.e(LogTags.ALARM, "The input of alarm '$taskId' is lost, so '$workerClassName' does not run")
+            AlarmStore.removeFired(context, taskId)
+            return
+        }
 
         Logger.i(LogTags.ALARM, "Alarm received - Task: '$taskId', Worker: '$workerClassName'")
 
-        // IMPORTANT: AlarmStore metadata is intentionally NOT removed here. Removing it
-        // before handleAlarm() confirms an outcome means a process kill or crash between
-        // this line and work completion permanently loses the task with no trace — the
-        // exact bug this comment used to cause. [BaseAlarmReceiver] removes it for you once
-        // doAlarmWork() actually finishes (success, failure, or exception); it also skips
-        // removal on timeout so the metadata survives for diagnostics. If you override
-        // [handleAlarm] directly instead of using [BaseAlarmReceiver], YOU are responsible
-        // for calling `AlarmStore.remove(context, taskId)` once your work is confirmed done
-        // — see the updated example below.
+        // The alarm stays in AlarmStore until its work is done, for diagnostics. [BaseAlarmReceiver] removes it
+        // then. If a subclass does not, it is removed at the next reboot.
 
-        // before async work completes. The PendingResult keeps the receiver alive.
+        // Must be called before async work completes. The PendingResult keeps the receiver alive.
         val pendingResult = goAsync()
 
         try {
@@ -172,6 +146,13 @@ abstract class AlarmReceiver : BroadcastReceiver() {
             // Ensure we finish even on exception to avoid leaking the PendingResult
             pendingResult.finish()
         }
+    }
+
+    private fun readOverflowFile(path: String): String? = try {
+        java.io.File(path).readText()
+    } catch (e: java.io.IOException) {
+        Logger.w(LogTags.ALARM, "Cannot read alarm overflow file $path: ${e.message}")
+        null
     }
 
     /**
@@ -184,12 +165,6 @@ abstract class AlarmReceiver : BroadcastReceiver() {
      * - If [overflowFilePath] is non-null, **delete the file in your `finally` block** after
      *   the work succeeds or fails permanently. The library does NOT delete it automatically,
      *   so that the file survives a crash and the data is not silently lost.
-     * - **You MUST call `AlarmStore.remove(context, taskId)` in your `finally` block** once
-     *   work is confirmed done (success or permanent failure). [onReceive] deliberately does
-     *   NOT remove it for you — removing it before your work finishes would permanently lose
-     *   the task if the process is killed mid-work, with `AlarmBootReceiver` never getting a
-     *   chance to see it again. If you extend [BaseAlarmReceiver] instead, this is handled
-     *   for you automatically.
      *
      * **Example with coroutine:**
      * ```kotlin
@@ -209,8 +184,6 @@ abstract class AlarmReceiver : BroadcastReceiver() {
      *         } finally {
      *             // Delete overflow file AFTER work completes (success or permanent failure).
      *             overflowFilePath?.let { java.io.File(it).delete() }
-     *             // Remove alarm metadata only now that work is confirmed done.
-     *             AlarmStore.remove(context, taskId)
      *             pendingResult.finish()
      *         }
      *     }

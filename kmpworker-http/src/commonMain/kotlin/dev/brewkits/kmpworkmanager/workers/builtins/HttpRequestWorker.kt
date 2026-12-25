@@ -9,7 +9,11 @@ import dev.brewkits.kmpworkmanager.workers.config.HttpMethod as WorkerHttpMethod
 import dev.brewkits.kmpworkmanager.workers.config.HttpRequestConfig
 import dev.brewkits.kmpworkmanager.workers.utils.HttpClientProvider
 import dev.brewkits.kmpworkmanager.workers.utils.SecurityValidator
-import dev.brewkits.kmpworkmanager.workers.utils.applyHmacSigning
+import dev.brewkits.kmpworkmanager.workers.utils.applyRequestAuth
+import dev.brewkits.kmpworkmanager.workers.utils.discardBody
+import dev.brewkits.kmpworkmanager.workers.utils.failureOf
+import dev.brewkits.kmpworkmanager.workers.utils.isTransient
+import dev.brewkits.kmpworkmanager.workers.utils.isRefreshUrlSafe
 import dev.brewkits.kmpworkmanager.workers.utils.executeWithTokenRefresh
 import io.ktor.client.*
 import io.ktor.client.plugins.*
@@ -44,14 +48,8 @@ class HttpRequestWorker(
                 return WorkerResult.Failure("Invalid or unsafe URL")
             }
 
-            // TokenRefreshConfig.refreshUrl is a second outbound destination this worker
-            // calls directly — it must pass the same SSRF gate as the primary URL, not
-            // just the http(s):// prefix check TokenRefreshConfig.init does.
-            config.tokenRefresh?.let { refresh ->
-                if (!SecurityValidator.validateURL(refresh.refreshUrl)) {
-                    Logger.e("HttpRequestWorker", "Invalid or unsafe refresh URL: ${SecurityValidator.sanitizedURL(refresh.refreshUrl)}")
-                    return WorkerResult.Failure("Invalid or unsafe refresh URL")
-                }
+            if (!isRefreshUrlSafe("HttpRequestWorker", config.tokenRefresh)) {
+                return WorkerResult.Failure("Invalid or unsafe refresh URL")
             }
 
             Logger.i("HttpRequestWorker", "Executing ${config.httpMethod} request to ${SecurityValidator.sanitizedURL(config.url)}")
@@ -73,8 +71,8 @@ class HttpRequestWorker(
 
     private suspend fun executeRequest(client: HttpClient, config: HttpRequestConfig): WorkerResult {
         return try {
-            val response: HttpResponse = executeWithTokenRefresh(client, config.tokenRefresh) { newToken ->
-                client.request(config.url) {
+            val status = executeWithTokenRefresh(client, config.tokenRefresh, { newToken ->
+                client.prepareRequest(config.url) {
                     method = when (config.httpMethod) {
                         WorkerHttpMethod.GET -> HttpMethod.Get
                         WorkerHttpMethod.POST -> HttpMethod.Post
@@ -103,31 +101,19 @@ class HttpRequestWorker(
                         contentType(ContentType.Application.Json)
                     }
 
-                    // A retried request (newToken != null) overrides whatever Authorization
-                    // config.headers set above — the refreshed token is what must be sent.
-                    // `header()` APPENDS (Ktor's HeadersBuilder), so the stale value set
-                    // above must be removed first or the request would carry both.
-                    val tokenRefresh = config.tokenRefresh
-                    if (newToken != null && tokenRefresh != null) {
-                        headers.remove(tokenRefresh.authHeaderName)
-                        header(tokenRefresh.authHeaderName, "${tokenRefresh.authHeaderPrefix}$newToken")
-                    }
-
-                    // NOTE: computeHmacSignature signs METHOD/URL/BODY/TIMESTAMP only — it
-                    // does NOT cover headers, so a refreshed Authorization header above is
-                    // NOT part of what's signed. What DOES differ between the original and
-                    // retried attempt is the timestamp (recomputed per call), so the two
-                    // signatures differ even though the covered fields are otherwise the same.
-                    // bodyOnWire (not config.body) — must match exactly what setBody sent,
-                    // so a GET/DELETE with a config.body that's never written to the wire
-                    // doesn't sign bytes the server will never see.
-                    config.hmacSigning?.let { signingConfig ->
-                        applyHmacSigning(config.httpMethod.name, config.url, bodyOnWire, signingConfig)
-                    }
+                    // bodyOnWire, not config.body: a GET/DELETE body is never sent, so
+                    // signing it would cover bytes the server never sees.
+                    applyRequestAuth(
+                        config.httpMethod.name, config.url, bodyOnWire,
+                        newToken, config.tokenRefresh, config.hmacSigning
+                    )
                 }
+            }) { response ->
+                response.discardBody()
+                response.status
             }
 
-            val statusCode = response.status.value
+            val statusCode = status.value
 
             if (statusCode in 200..299) {
                 Logger.i("HttpRequestWorker", "Request completed successfully with status $statusCode")
@@ -143,7 +129,7 @@ class HttpRequestWorker(
                 Logger.w("HttpRequestWorker", "Request completed with non-success status $statusCode")
                 WorkerResult.Failure(
                     message = "HTTP $statusCode error",
-                    shouldRetry = statusCode in 500..599
+                    shouldRetry = status.isTransient
                 )
             }
         } catch (e: CancellationException) {
@@ -153,7 +139,7 @@ class HttpRequestWorker(
             throw e
         } catch (e: Exception) {
             Logger.e("HttpRequestWorker", "HTTP request failed", e)
-            WorkerResult.Failure("Request failed: ${e.message}", shouldRetry = true)
+            failureOf("Request failed", e)
         }
     }
 }

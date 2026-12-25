@@ -66,7 +66,7 @@ class AppendOnlyQueueCrcCorruptionTest {
     }
 
     @Test
-    fun crcCorruption_truncatesAtPoint_preservesPriorRecords() = runBlocking<Unit> {
+    fun crcCorruption_costsOnlyTheDamagedRecord() = runBlocking<Unit> {
         // Setup: 5 valid records.
         repeat(5) { queue.enqueue("record-$it") }
         assertEquals(5, queue.getSize())
@@ -82,28 +82,11 @@ class AppendOnlyQueueCrcCorruptionTest {
         // mismatch and triggers the bug path.
         corruptRecordCrcAtHeadOffset()
 
-        // Next dequeue hits the corrupt record. Pre-fix: would set corruptionOffset=0
-        // here and then full-reset on the subsequent dequeue. Post-fix: the validator
-        // already set corruptionOffset correctly, and the new `else if (isQueueCorrupt)`
-        // branch must not overwrite it.
-        val corruptedRead = queue.dequeue()
-        assertEquals(null, corruptedRead, "Corrupt record must return null on dequeue")
-
-        // The next dequeue triggers truncateAtCorruptionPoint. Pre-fix this wiped
-        // everything (resetQueueInternal); post-fix it truncates at the precise byte
-        // boundary, preserving subsequent records that were enqueued AFTER but we
-        // already consumed those, so getSize should be 0 once truncate completes.
-        //
-        // The key assertion: the queue does NOT throw, does NOT leak the corruption
-        // forever, and the truncate completes cleanly. To prove records *would* have
-        // been preserved if any existed past the corruption, we add fresh records
-        // after the truncation and verify they round-trip.
-        val afterTruncate = queue.dequeue() // triggers truncate path
-        // After truncate, queue is empty of the original records; new enqueues should work.
-        queue.enqueue("post-corruption-1")
-        queue.enqueue("post-corruption-2")
-        assertEquals("post-corruption-1", queue.dequeue())
-        assertEquals("post-corruption-2", queue.dequeue())
+        // Until 3.5.2 everything after a damaged record was thrown away with it. Only that record
+        // is lost now.
+        queue.enqueue("later")
+        assertEquals(listOf("record-3", "record-4", "later"), List(3) { queue.dequeue() })
+        assertEquals(null, queue.dequeue())
     }
 
     /**

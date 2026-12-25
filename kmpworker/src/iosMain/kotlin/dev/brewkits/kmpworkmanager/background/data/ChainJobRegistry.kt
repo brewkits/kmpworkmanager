@@ -6,60 +6,44 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Shared registry for active chain jobs on iOS.
- * Allows NativeTaskScheduler to cancel a running chain when REPLACE policy is applied,
- * even across different instances of ChainExecutor or from the Main UI thread.
+ * The chains running in this process, whichever [ChainExecutor] runs them, so that
+ * [NativeTaskScheduler] can stop one that is replaced or cancelled.
  */
 internal object ChainJobRegistry {
+    private class Entry(val job: Job, var isTakenOver: Boolean = false)
+
     private val mutex = Mutex()
-    private val activeJobs = mutableMapOf<String, Job>()
+    private val running = mutableMapOf<String, Entry>()
 
-    /**
-     * Registers a job for a chainId.
-     */
+    /** Stops an earlier run of the same chain first: two at a time would both do the same steps. */
     suspend fun register(chainId: String, job: Job) {
-        mutex.withLock {
-            activeJobs[chainId] = job
+        while (true) {
+            val earlier = mutex.withLock {
+                val entry = running[chainId]
+                if (entry == null || entry.job === job) running[chainId] = Entry(job) else entry.isTakenOver = true
+                entry?.job?.takeIf { it !== job }
+            } ?: return
+            earlier.cancelAndJoin()
+            mutex.withLock { if (running[chainId]?.job === earlier) running.remove(chainId) }
         }
     }
 
-    /**
-     * Unregisters a job for a chainId.
-     */
-    suspend fun unregister(chainId: String, job: Job) {
-        mutex.withLock {
-            if (activeJobs[chainId] === job) {
-                activeJobs.remove(chainId)
-            }
-        }
+    /** Returns whether [cancel] or a later run stopped this one, which then decides what becomes of the chain. */
+    suspend fun unregister(chainId: String, job: Job): Boolean = mutex.withLock {
+        val entry = running[chainId]?.takeIf { it.job === job } ?: return@withLock false
+        running.remove(chainId)
+        entry.isTakenOver
     }
 
     /**
-     * Cancels any running job for the given chainId and **suspends until it completes**.
-     *
-     * `cancelAndJoin()` (not `cancel()`) is required here because the next step —
-     * `replaceChainAtomic()` writing a new chain definition to disk — must not overlap
-     * with the old job's `finally` block (which may still be flushing progress or writing
-     * to the same files). A bare `cancel()` only signals cancellation and returns
-     * immediately, leaving a brief window where both jobs write concurrently.
+     * Stops the chain and waits until it has, because the caller writes the same files next. The chain
+     * does not go back to the queue by itself.
      */
     suspend fun cancel(chainId: String) {
-        val job = mutex.withLock {
-            activeJobs.remove(chainId)
-        }
+        val job = mutex.withLock { running[chainId]?.also { it.isTakenOver = true }?.job }
         job?.cancelAndJoin()
     }
 
-    /**
-     * True if [chainId] currently has a registered, still-active job — i.e. a
-     * [ChainExecutor] is actively running that chain right now, as opposed to it merely
-     * sitting in the queue waiting to be picked up. Read-only; does not affect the
-     * registry's cancel/register/unregister bookkeeping. Used by
-     * [NativeTaskScheduler.observeTaskState] as the one precise "is this chain running"
-     * signal available on iOS — everything else in that method is inferred from persisted
-     * state, not observed directly.
-     */
-    suspend fun isActive(chainId: String): Boolean = mutex.withLock {
-        activeJobs[chainId]?.isActive == true
-    }
+    /** True if the chain is being executed right now, as opposed to waiting in the queue. */
+    suspend fun isActive(chainId: String): Boolean = mutex.withLock { running[chainId]?.job?.isActive == true }
 }

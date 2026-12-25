@@ -10,8 +10,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!--
-        RECEIVE_BOOT_COMPLETED is required by AlarmReceiver to reschedule exact-alarm tasks
-        after device reboot.
+        RECEIVE_BOOT_COMPLETED is required by DefaultAlarmBootReceiver to reschedule exact-alarm
+        tasks after device reboot.
     -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -25,6 +25,17 @@
 
     <application>
         <receiver android:name=".background.data.DefaultAlarmReceiver" android:exported="false" />
+        <!-- Enabled when the app schedules its first exact alarm, see ExactAlarms.enableRestoring. -->
+        <receiver
+            android:name=".background.data.DefaultAlarmBootReceiver"
+            android:enabled="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

@@ -216,7 +216,7 @@ class QA_10KBOverflowTest {
 
     /** Returns all kmp_input_* temp files currently in cacheDir. */
     private fun overflowFiles(): List<File> =
-        context.cacheDir.listFiles()
+        context.noBackupFilesDir.listFiles()
             ?.filter { it.name.startsWith("kmp_input_") && it.name.endsWith(".json") }
             ?: emptyList()
 

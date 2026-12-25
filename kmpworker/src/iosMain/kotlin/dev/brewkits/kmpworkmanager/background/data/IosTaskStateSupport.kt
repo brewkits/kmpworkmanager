@@ -97,7 +97,7 @@ internal suspend fun computeIosTaskState(
  *
  * **Known limitation**: a chain/task that has already reached a terminal state has its
  * definition/metadata deleted from disk (chains: on completion in `ChainExecutor.executeChain`;
- * standalone tasks: in `handleOneTimeResult`/`handleOneTimeTaskResult`) — at that point there is
+ * standalone tasks: in `TaskRun`) — at that point there is
  * no persisted record of its tags or worker class name left to filter by, only
  * [ExecutionRecord] (which carries neither). A terminal id is therefore excluded by a non-empty
  * [tags] or [workerClassNames] filter even if it would have matched while live — passing both
