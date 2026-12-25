@@ -537,7 +537,11 @@ constructor(
             val old = taskMetadataStore.oneTimeTaskIdsWrittenBefore(cutoff)
             if (old.isEmpty()) return
             // Read after listing: a task queued since then is in it.
-            val waiting = dedicatedTaskIds + chainQueue.getQueuedTaskIds()
+            val queued = chainQueue.getQueuedTaskIds() ?: run {
+                Logger.w(LogTags.SCHEDULER, "Task queue not fully readable, keeping all task metadata")
+                return
+            }
+            val waiting = dedicatedTaskIds + queued
             val orphans = old.filter { it !in waiting && !isExactAlarmStillUseful(it, cutoff) }
             orphans.forEach { taskMetadataStore.deleteOneTimeMetadataWrittenBefore(it, cutoff) }
             if (orphans.isNotEmpty()) {

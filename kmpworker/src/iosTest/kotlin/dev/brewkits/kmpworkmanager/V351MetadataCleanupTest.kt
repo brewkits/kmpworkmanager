@@ -14,6 +14,11 @@ import platform.Foundation.NSURL
 import platform.Foundation.NSUUID
 import platform.Foundation.dateByAddingTimeInterval
 import platform.Foundation.timeIntervalSince1970
+import platform.posix.SEEK_SET
+import platform.posix.fclose
+import platform.posix.fopen
+import platform.posix.fputc
+import platform.posix.fseek
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -86,6 +91,26 @@ class V351MetadataCleanupTest {
         ageAllFiles(days = 6)
         storage.cleanupOrphanedTaskMetadata(dedicatedTaskIds = setOf("x"))
         assertEquals(setOf("recent"), remaining())
+    }
+
+    @Test
+    fun ifTheQueueCannotBeReadInFull_nothingIsDeleted() = runBlocking {
+        for (id in listOf("task-0", "task-1", "task-2")) {
+            storage.enqueueTask(id)
+            save(id)
+        }
+        ageAllFiles(days = 60)
+        // Damage the text of the second record: 8 bytes of header, 15 bytes per record.
+        val file = fopen("${dir.path}/tasks_queue/queue.jsonl", "r+b")!!
+        fseek(file, 8 + 15 + 5, SEEK_SET)
+        fputc(0, file)
+        fclose(file)
+
+        val reopened = createFileStorage(IosFileStorageConfig(diskSpaceBufferBytes = 0L), dir)
+        reopened.cleanupOrphanedTaskMetadata(dedicatedTaskIds = setOf("x"))
+        reopened.close()
+
+        assertEquals(setOf("task-0", "task-1", "task-2"), remaining())
     }
 
     /** An extension that opens the shared container has no task identifiers in its Info.plist. */
