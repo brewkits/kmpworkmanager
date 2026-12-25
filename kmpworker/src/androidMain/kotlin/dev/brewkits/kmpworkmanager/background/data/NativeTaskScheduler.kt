@@ -725,29 +725,12 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
                                    else androidx.work.NetworkType.NOT_REQUIRED)
             .setRequiresCharging(constraints.requiresCharging)
         
-        // REQUIRE_BATTERY_NOT_LOW and ALLOW_LOW_BATTERY are direct opposites and nothing stops
-        // a caller putting both in the same Set. The old `forEach` + `when` applied whichever
-        // came last in iteration order, so the effective constraint depended on the Set
-        // implementation the caller happened to build — and flipped silently if they reordered
-        // the arguments. Resolve it explicitly instead, and say so in the log: the restrictive
-        // side wins, because deferring a task until the battery recovers is recoverable while
-        // draining a nearly-flat battery is not.
         val systemConstraints = constraints.systemConstraints
-        val requireBatteryNotLow = SystemConstraint.REQUIRE_BATTERY_NOT_LOW in systemConstraints
-        val allowLowBattery = SystemConstraint.ALLOW_LOW_BATTERY in systemConstraints
-        if (requireBatteryNotLow && allowLowBattery) {
-            Logger.w(
-                LogTags.SCHEDULER,
-                "Constraints list both REQUIRE_BATTERY_NOT_LOW and ALLOW_LOW_BATTERY — " +
-                    "honouring REQUIRE_BATTERY_NOT_LOW (the restrictive one). Drop one of them " +
-                    "to make the intent explicit."
-            )
-        }
-        if (requireBatteryNotLow) {
-            builder.setRequiresBatteryNotLow(true)
-        } else if (allowLowBattery) {
-            builder.setRequiresBatteryNotLow(false)
-        }
+        // ALLOW_LOW_BATTERY cancels REQUIRE_BATTERY_NOT_LOW out, as it does on iOS.
+        builder.setRequiresBatteryNotLow(
+            SystemConstraint.REQUIRE_BATTERY_NOT_LOW in systemConstraints &&
+                SystemConstraint.ALLOW_LOW_BATTERY !in systemConstraints
+        )
         if (SystemConstraint.DEVICE_IDLE in systemConstraints) builder.setRequiresDeviceIdle(true)
         if (SystemConstraint.ALLOW_LOW_STORAGE in systemConstraints) builder.setRequiresStorageNotLow(false)
         
