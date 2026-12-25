@@ -4,10 +4,19 @@ import dev.brewkits.kmpworkmanager.background.domain.BackgroundTaskScheduler
 import dev.brewkits.kmpworkmanager.background.domain.Constraints
 import dev.brewkits.kmpworkmanager.background.domain.ExecutionRecord
 import dev.brewkits.kmpworkmanager.background.domain.ExistingPolicy
+import dev.brewkits.kmpworkmanager.background.domain.QueriedTask
 import dev.brewkits.kmpworkmanager.background.domain.ScheduleResult
 import dev.brewkits.kmpworkmanager.background.domain.TaskChain
 import dev.brewkits.kmpworkmanager.background.domain.TaskRequest
+import dev.brewkits.kmpworkmanager.background.domain.TaskState
 import dev.brewkits.kmpworkmanager.background.domain.TaskTrigger
+import dev.brewkits.kmpworkmanager.background.domain.kind
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 /**
  * Test double for [BackgroundTaskScheduler].
@@ -28,7 +37,12 @@ import dev.brewkits.kmpworkmanager.background.domain.TaskTrigger
  * assertTrue(fakeScheduler.cancelledIds.isEmpty())
  * ```
  *
+ * Besides the calls, it keeps track of what is pending, as a real scheduler does: `KEEP` leaves a pending
+ * task alone, any other policy replaces it, and all four ways to cancel count. It never runs a task, so a
+ * task is pending until it is cancelled. Chains are cancelled by id only, not by the tags or workers of
+ * their steps.
  */
+@Suppress("TooManyFunctions") // Those of the interface.
 class FakeBackgroundTaskScheduler(
     /** Default result returned by [enqueue]. Override per test if needed. */
     private val defaultResult: ScheduleResult = ScheduleResult.ACCEPTED
@@ -59,6 +73,10 @@ class FakeBackgroundTaskScheduler(
     var flushCount: Int = 0
         private set
 
+    // By id, in the order of scheduling.
+    private val pendingTasks = MutableStateFlow(emptyMap<String, EnqueuedTask>())
+    private val pendingChains = MutableStateFlow(emptySet<String>())
+
     // ── BackgroundTaskScheduler implementation ─────────────────────────────
 
     override suspend fun enqueue(
@@ -71,25 +89,38 @@ class FakeBackgroundTaskScheduler(
         tags: Set<String>,
         deadlineMs: Long?
     ): ScheduleResult {
-        enqueuedTasks += EnqueuedTask(id, trigger, workerClassName, constraints, inputJson, policy, tags, deadlineMs)
+        val task = EnqueuedTask(id, trigger, workerClassName, constraints, inputJson, policy, tags, deadlineMs)
+        enqueuedTasks += task
+        if (defaultResult == ScheduleResult.ACCEPTED) {
+            pendingTasks.update { if (policy == ExistingPolicy.KEEP && id in it) it else it + (id to task) }
+        }
         return defaultResult
     }
 
     override fun cancel(id: String) {
         cancelledIds += id
+        cancelPending { it.id == id }
+        pendingChains.update { it - id }
     }
 
     override fun cancelAll() {
         cancelAllCalled = true
+        cancelPending { true }
+        pendingChains.value = emptySet()
     }
 
     override fun cancelByTag(tag: String) {
         cancelledTags += tag
+        cancelPending { tag in it.tags }
     }
 
     override fun cancelByWorkerClass(workerClassName: String) {
         cancelledWorkerClasses += workerClassName
+        cancelPending { it.workerClassName == workerClassName }
     }
+
+    private fun cancelPending(matches: (EnqueuedTask) -> Boolean) =
+        pendingTasks.update { tasks -> tasks.filterValues { !matches(it) } }
 
     override fun flushPendingProgress() {
         flushCount++
@@ -103,11 +134,35 @@ class FakeBackgroundTaskScheduler(
 
     override suspend fun enqueueChain(chain: TaskChain, id: String?, policy: ExistingPolicy) {
         enqueuedChains += EnqueuedChain(chain, id, policy)
+        if (id != null) pendingChains.update { it + id }
     }
 
     override suspend fun getExecutionHistory(limit: Int): List<ExecutionRecord> = emptyList()
 
     override suspend fun clearExecutionHistory() {}
+
+    /** [TaskState.Enqueued] while the task is pending, or a chain if there is no such task. */
+    override fun observeTaskState(id: String): Flow<TaskState> {
+        val isPendingChain = pendingChains.map { id in it }
+        return pendingTasks.combine(isPendingChain) { tasks, isChain ->
+            if (id in tasks || isChain) TaskState.Enqueued else TaskState.Unknown
+        }.distinctUntilChanged()
+    }
+
+    /** What is pending. Chains are left out if there is a filter by tag or worker. */
+    override suspend fun queryTasks(
+        tags: Set<String>,
+        workerClassNames: Set<String>,
+        states: Set<TaskState.Kind>
+    ): List<QueriedTask> {
+        if (states.isNotEmpty() && TaskState.Enqueued.kind !in states) return emptyList()
+        val tasks = pendingTasks.value.values.filter {
+            (tags.isEmpty() || it.tags.any(tags::contains)) &&
+                (workerClassNames.isEmpty() || it.workerClassName in workerClassNames)
+        }
+        val chains = if (tags.isEmpty() && workerClassNames.isEmpty()) pendingChains.value else emptySet()
+        return (tasks.map { it.id } + chains).map { QueriedTask(it, TaskState.Enqueued) }
+    }
 
     // ── Test helpers ───────────────────────────────────────────────────────
 
@@ -115,6 +170,8 @@ class FakeBackgroundTaskScheduler(
     fun reset() {
         enqueuedTasks.clear()
         cancelledIds.clear()
+        pendingTasks.value = emptyMap()
+        pendingChains.value = emptySet()
         cancelledTags.clear()
         cancelledWorkerClasses.clear()
         cancelAllCalled = false
@@ -129,29 +186,11 @@ class FakeBackgroundTaskScheduler(
     /** Returns true if a task with [id] was cancelled. */
     fun hasCancelled(id: String): Boolean = id in cancelledIds
 
-    /**
-     * Returns true if a task with [id] was enqueued AND has NOT been cancelled — by [cancel]
-     * or by [cancelAll].
-     *
-     * The [cancelAll] half was missing: that method sets [cancelAllCalled] without adding
-     * anything to [cancelledIds], so this used to report a task as still pending after every
-     * task had been cancelled. [pendingTaskCount] already handled it, which meant the two
-     * helpers gave contradictory answers to the same question — and a consumer asserting
-     * "nothing pending after cancelAll" the natural way, per id, got a green test on a wrong
-     * answer. In a module whose whole job is letting other people assert, that is the worst
-     * shape a bug can take.
-     */
-    fun isPending(id: String): Boolean =
-        !cancelAllCalled && enqueuedTasks.any { it.id == id } && id !in cancelledIds
+    /** Returns true if a task with [id] was enqueued and accepted, and not cancelled since, in whatever way. */
+    fun isPending(id: String): Boolean = id in pendingTasks.value
 
-    /**
-     * Returns the number of currently pending tasks (enqueued minus cancelled).
-     * Note: if [cancelAll] was called, all enqueued tasks are considered cancelled.
-     */
-    fun pendingTaskCount(): Int {
-        if (cancelAllCalled) return 0
-        return enqueuedTasks.count { it.id !in cancelledIds }
-    }
+    /** The number of pending tasks. Scheduling the same id again adds none. */
+    fun pendingTaskCount(): Int = pendingTasks.value.size
 
     // ── Data classes ───────────────────────────────────────────────────────
 

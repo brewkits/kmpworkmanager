@@ -32,6 +32,7 @@ jobs:
   common-tests:
     name: Common + KSP unit tests
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -102,26 +103,24 @@ jobs:
           :kmpworker-annotations:apiCheck :kmpworker-testing:apiCheck
 
   # ───────────────────────────────────────────────────────────────────────────
-  # iOS simulator tests across iOS runtime versions. Apple Silicon runners
-  # (macos-14) only run the arm64 simulator path. We pin the simulator device
-  # explicitly so a new Xcode release doesn't silently change the test target.
+  # iOS simulator tests across iOS runtime versions: the oldest and the newest that GitHub's images
+  # have. iOS 16 and 17 went away with the macos-14 image. If an image drops a runtime, the step
+  # "Pick the simulator" fails and lists what there is.
   # ───────────────────────────────────────────────────────────────────────────
   ios-tests:
     name: iOS tests (${{ matrix.runtime }})
-    runs-on: macos-14
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runtime: "iOS 16"
-            device: "iPhone 14"
-            xcode: "15.2"
-          - runtime: "iOS 17"
-            device: "iPhone 15"
-            xcode: "15.4"
-          - runtime: "iOS 18"
-            device: "iPhone 15 Pro"
-            xcode: "16.2"
+          - runtime: "iOS 18.5"
+            os: macos-15
+            xcode: "16.4"
+          - runtime: "iOS 26.5"
+            os: macos-26
+            xcode: "26.6"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -130,13 +129,24 @@ jobs:
           distribution: 'temurin'
       - name: Select Xcode ${{ matrix.xcode }}
         run: sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
-      - name: List simulator runtimes (diagnostic)
-        run: xcrun simctl list runtimes
+      # The build scripts read IOS_SIMULATOR. Until 3.5.2 this job set a device name that nothing
+      # read, so all three jobs of the matrix ran on whatever the Kotlin plugin picked.
+      - name: Pick the simulator
+        env:
+          RUNTIME: ${{ matrix.runtime }}
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -r --arg runtime "$(tr ' .' '--' <<< "$RUNTIME")" '
+            [.devices | to_entries[] | select(.key | endswith($runtime)) | .value[]
+             | select(.name | startswith("iPhone")) | .udid][0] // empty')
+          if [ -z "$udid" ]; then
+            echo "::error::No iPhone simulator with $RUNTIME"
+            xcrun simctl list runtimes
+            exit 1
+          fi
+          echo "IOS_SIMULATOR=$udid" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v6
       - run: chmod +x gradlew
       - name: iosSimulatorArm64Test
-        env:
-          IOS_DEVICE: ${{ matrix.device }}
         run: >-
           ./gradlew :kmpworker:iosSimulatorArm64Test :kmpworker-http:iosSimulatorArm64Test
           :kmpworker-testing:iosSimulatorArm64Test
@@ -150,6 +160,7 @@ jobs:
             kmpworker/build/test-results/iosSimulatorArm64Test/
             kmpworker-http/build/reports/tests/iosSimulatorArm64Test/
             kmpworker-http/build/test-results/iosSimulatorArm64Test/
+            kmpworker-testing/build/test-results/iosSimulatorArm64Test/
           retention-days: 7
 
   # ───────────────────────────────────────────────────────────────────────────

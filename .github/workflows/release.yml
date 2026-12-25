@@ -42,6 +42,18 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # ── 2b. Tests ─────────────────────────────────────────────────────────────
+      # CI runs on main only, after the merge, and a release may start from any branch. So nothing
+      # else stops a release whose tests fail.
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Tests and API check
+        run: >-
+          ./gradlew apiCheck :kmpworker-ksp:test
+          :kmpworker:testDebugUnitTest :kmpworker-http:testDebugUnitTest :kmpworker-testing:testDebugUnitTest
+          :kmpworker:iosSimulatorArm64Test :kmpworker-http:iosSimulatorArm64Test
+          :kmpworker-testing:iosSimulatorArm64Test
+
       # ── 3. Compute new version ────────────────────────────────────────────────
       - name: Compute new version
         id: version
@@ -64,7 +76,7 @@ jobs:
       # README carries the coordinates users copy into their build file. It was NOT
       # updated here until v3.5.0, so every release shipped a README advertising the
       # previous version — the one place a new user is most likely to read. Both files
-      # are bumped together and both are committed in step 6.
+      # are bumped together and both are committed in step 9b.
       #
       # The pattern is anchored on `implementation("` on purpose. README also contains a
       # DELIBERATE reference to an old version — "pin dev.brewkits:kmpworkmanager:2.5.1"
@@ -109,7 +121,7 @@ jobs:
       # The GitHub Release body must summarise what changed — NOT internal publish
       # steps. We extract just the new version's section and append the install
       # snippet. Must be --unreleased, NOT --latest: at this point in the workflow
-      # the new tag does not exist yet (tagging happens in step 6, after this), so
+      # the new tag does not exist yet (tagging happens in step 9b, after this), so
       # "the latest tag" is still the PREVIOUS release — --latest silently produced
       # last release's changelog as this release's body. --unreleased instead means
       # "everything since the last real tag", which is exactly this release's commits,
@@ -128,18 +140,6 @@ jobs:
           } >> release_notes_body.md
           echo "--- release notes body ---"
           cat release_notes_body.md
-
-      # ── 6. Commit + tag (skip on dry run) ────────────────────────────────────
-      - name: Commit and tag
-        if: ${{ inputs.dry_run == false }}
-        run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add gradle.properties README.md CHANGELOG.md
-          git commit -m "release: ${{ steps.version.outputs.tag }}"
-          git tag "${{ steps.version.outputs.tag }}"
-          git push origin HEAD:main
-          git push origin "${{ steps.version.outputs.tag }}"
 
       # ── 7. Build, sign and bundle all three modules ──────────────────────────
       #
@@ -249,6 +249,19 @@ jobs:
           name: ${{ steps.bundle.outputs.bundle_name }}
           path: ${{ steps.bundle.outputs.bundle_path }}
           retention-days: 30
+
+      # ── 9b. Commit + tag (skip on dry run) ───────────────────────────────────
+      # After the bundle is built and verified. It was before, so a failed build left a tag and a
+      # version bump on main without a release. --atomic: both are pushed, or neither.
+      - name: Commit and tag
+        if: ${{ inputs.dry_run == false }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add gradle.properties README.md CHANGELOG.md
+          git commit -m "release: ${{ steps.version.outputs.tag }}"
+          git tag "${{ steps.version.outputs.tag }}"
+          git push --atomic origin HEAD:main "${{ steps.version.outputs.tag }}"
 
       # ── 10. Create GitHub Release with bundle attached (skip on dry run) ──────
       # The public release body is this version's changelog (built in step 5b),

@@ -150,3 +150,9 @@ signing {
 tasks.withType<AbstractPublishToMaven>().configureEach {
     mustRunAfter(tasks.withType<Sign>())
 }
+
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
+    // As in :kmpworker, see there.
+    environment("SIMCTL_CHILD_CFLOG_FORCE_DISABLE_STDERR", "1")
+    providers.environmentVariable("IOS_SIMULATOR").orNull?.let { device.set(it) }
+}
