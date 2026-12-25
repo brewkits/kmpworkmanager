@@ -180,7 +180,7 @@ fun TasksTab(scheduler: BackgroundTaskScheduler, coroutineScope: CoroutineScope,
                             workerClassName = dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.UPLOAD_WORKER
                         )
                         snackbarHostState.showSnackbar(
-                            message = "✅ Background task scheduled! Will run in 10s",
+                            message = result.messageOr("✅ Background task scheduled! Will run in 10s"),
                             duration = SnackbarDuration.Short
                         )
                     }
@@ -214,7 +214,7 @@ fun TasksTab(scheduler: BackgroundTaskScheduler, coroutineScope: CoroutineScope,
                     Text("Schedule Heavy Task (30s)")
                 }
                 Text("⚡ Run a heavy background task (Foreground Service / BGProcessingTask).", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                InfoBox("Note: Heavy tasks on iOS have a time limit (usually around 30 minutes) and require the device to be charging and connected to a network.")
+                InfoBox("Note: On Android, a heavy task runs in a foreground service with a notification. On iOS, it asks for a processing task. The system decides when that starts and how long it may run, usually a few minutes.")
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // Button to schedule a task with network constraints
@@ -227,7 +227,7 @@ fun TasksTab(scheduler: BackgroundTaskScheduler, coroutineScope: CoroutineScope,
                             constraints = Constraints(requiresNetwork = true)
                         )
                         snackbarHostState.showSnackbar(
-                            message = "🌐 Network task scheduled! Will run when connected",
+                            message = result.messageOr("🌐 Network task scheduled! Will run when connected"),
                             duration = SnackbarDuration.Short
                         )
                     }
@@ -235,7 +235,7 @@ fun TasksTab(scheduler: BackgroundTaskScheduler, coroutineScope: CoroutineScope,
                     Text("Schedule Task with Network Constraint")
                 }
                 Text("🌐 Schedule a task that requires a network connection.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                InfoBox("Note: On Android, this uses WorkManager's network constraints. The task will only run when the device has a network connection.\n\nNote: On iOS, network constraints are only supported for heavy tasks (BGProcessingTask). Regular tasks (BGAppRefreshTask) do not support this constraint.")
+                InfoBox("Note: On Android, this uses WorkManager's network constraints. The task will only run when the device has a network connection.\n\nNote: On iOS, the library checks the network before the task runs, and tries again later if there is none.")
             }
         }
 
@@ -255,7 +255,7 @@ fun TasksTab(scheduler: BackgroundTaskScheduler, coroutineScope: CoroutineScope,
                             workerClassName = dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.SYNC_WORKER
                         )
                         snackbarHostState.showSnackbar(
-                            message = "🔄 Periodic sync scheduled! Will run every 15 min",
+                            message = result.messageOr("🔄 Periodic sync scheduled! Will run every 15 min"),
                             duration = SnackbarDuration.Short
                         )
                     }
@@ -271,8 +271,8 @@ fun TasksTab(scheduler: BackgroundTaskScheduler, coroutineScope: CoroutineScope,
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text("Advanced Triggers (Android Only)", style = MaterialTheme.typography.titleLarge)
-                InfoBox("These triggers use Android-specific features and will be rejected on iOS.")
+                Text("Advanced Triggers", style = MaterialTheme.typography.titleLarge)
+                InfoBox("The content trigger works on Android only and is rejected on iOS. The other two use system constraints.")
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // ContentUri trigger
@@ -318,7 +318,7 @@ fun TasksTab(scheduler: BackgroundTaskScheduler, coroutineScope: CoroutineScope,
                             )
                         )
                         snackbarHostState.showSnackbar(
-                            message = "🔋 BatteryOkay trigger scheduled! Will run when battery is not low",
+                            message = result.messageOr("🔋 BatteryOkay trigger scheduled! Will run when battery is not low"),
                             duration = SnackbarDuration.Short
                         )
                     }
@@ -343,7 +343,7 @@ fun TasksTab(scheduler: BackgroundTaskScheduler, coroutineScope: CoroutineScope,
                             )
                         )
                         snackbarHostState.showSnackbar(
-                            message = "💤 DeviceIdle trigger scheduled! Will run when device is idle",
+                            message = result.messageOr("💤 DeviceIdle trigger scheduled! Will run when device is idle"),
                             duration = SnackbarDuration.Short
                         )
                     }
@@ -353,7 +353,7 @@ fun TasksTab(scheduler: BackgroundTaskScheduler, coroutineScope: CoroutineScope,
                 Text("💤 Only runs when device is idle (screen off, not moving).", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                 Spacer(modifier = Modifier.height(8.dp))
 
-                InfoBox("Note: These triggers are Android-only and use WorkManager's advanced constraints. ContentUri triggers fire when content changes, while BatteryOkay and DeviceIdle are constraint-based triggers.\n\nOn iOS, these triggers will be rejected with REJECTED_OS_POLICY status.")
+                InfoBox("Note: On Android, the content trigger fires when an image is added or changed. The others are normal tasks that wait for the battery level or an idle device.\n\nNote: On iOS, the content trigger returns REJECTED_OS_POLICY. The battery constraint waits while Low Power Mode is on, and the idle constraint is ignored.")
             }
         }
 
@@ -515,7 +515,7 @@ fun TaskChainsTab(scheduler: BackgroundTaskScheduler, coroutineScope: CoroutineS
                 Text("⚡ Execute: (Sync ∥ Upload) → Sync", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                 Spacer(modifier = Modifier.height(16.dp))
 
-                InfoBox("Note on Android: Task chains use WorkManager's continuation API. Tasks in parallel groups run concurrently.\n\nNote on iOS: Task chains are serialized and stored in UserDefaults. A special chain executor task processes them step by step. Parallel tasks within a step are executed using coroutines.")
+                InfoBox("Note on Android: Task chains use WorkManager's continuation API. Tasks in parallel groups run concurrently.\n\nNote on iOS: Task chains are stored in files. A special chain executor task processes them step by step. Parallel tasks within a step are executed using coroutines.")
             }
         }
     }
@@ -546,7 +546,7 @@ fun AlarmsAndPushTab(scheduler: BackgroundTaskScheduler, coroutineScope: Corouti
                             workerClassName = "Reminder"
                         )
                         snackbarHostState.showSnackbar(
-                            message = "⏰ Reminder set! Will notify in 10s",
+                            message = result.messageOr("⏰ Reminder set! Will notify in 10s"),
                             duration = SnackbarDuration.Short
                         )
                     }
@@ -554,7 +554,7 @@ fun AlarmsAndPushTab(scheduler: BackgroundTaskScheduler, coroutineScope: Corouti
                     Text("Schedule Reminder in 10s")
                 }
                 Text("⏰ Set an exact alarm/notification.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                InfoBox("Note: On Android 14+, the USE_EXACT_ALARM permission is required. If not granted, the reminder will not be exact.\n\nNote: Exact alarms on iOS are scheduled as local notifications. The app is not guaranteed to be woken up to run code at the exact time.")
+                InfoBox("Note: On Android 14+, the user has to grant the permission SCHEDULE_EXACT_ALARM first. Without it the reminder is rejected.\n\nNote: Exact alarms on iOS are scheduled as local notifications. The app is not guaranteed to be woken up to run code at the exact time.")
             }
         }
 
@@ -571,7 +571,7 @@ fun AlarmsAndPushTab(scheduler: BackgroundTaskScheduler, coroutineScope: Corouti
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                InfoBox("To test on Android, send a push notification to the app while it's in the background. You can use the Firebase console or a tool like `adb`.\n\nTo test on iOS, send a silent push notification to the simulator using the `xcrun simctl push` command. Make sure the `push.apns` file contains `\"content-available\": 1`.")
+                InfoBox("To test on Android, send a push notification to the app while it's in the background. You need a Firebase project for it. A broadcast from `adb` is refused, as only the system may send one.\n\nTo test on iOS, send a silent push notification to the simulator using the `xcrun simctl push` command. Make sure the `push.apns` file contains `\"content-available\": 1`.")
             }
         }
     }
@@ -650,4 +650,12 @@ fun AppPreview() {
             override suspend fun getTasks() = emptyList<dev.brewkits.kmpworkmanager.sample.debug.DebugTaskInfo>()
         }
     )
+}
+
+/** [accepted], or why the task will not run. */
+fun ScheduleResult.messageOr(accepted: String): String = when (this) {
+    ScheduleResult.ACCEPTED -> accepted
+    ScheduleResult.DEADLINE_ALREADY_PASSED -> "❌ Deadline already passed!"
+    ScheduleResult.REJECTED_OS_POLICY -> "❌ Task rejected by OS policy"
+    ScheduleResult.THROTTLED -> "❌ Too many pending tasks"
 }

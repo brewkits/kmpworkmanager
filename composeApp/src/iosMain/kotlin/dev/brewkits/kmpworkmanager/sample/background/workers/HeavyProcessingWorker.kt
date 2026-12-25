@@ -4,6 +4,7 @@ import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
 import dev.brewkits.kmpworkmanager.sample.background.data.IosWorker
 import dev.brewkits.kmpworkmanager.background.domain.TaskCompletionEvent
 import dev.brewkits.kmpworkmanager.background.domain.TaskEventBus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -56,6 +57,9 @@ class HeavyProcessingWorker : IosWorker {
                     put("lastPrimes", primes.takeLast(10).toString())
                 }
             )
+        } catch (e: CancellationException) {
+            // Cancelled, replaced, or out of time: the library has to see it.
+            throw e
         } catch (e: Exception) {
             println(" KMP_BG_TASK_iOS: HeavyProcessingWorker failed: ${e.message}")
             TaskEventBus.emit(

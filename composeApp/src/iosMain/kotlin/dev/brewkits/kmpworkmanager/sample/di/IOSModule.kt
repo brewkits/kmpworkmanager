@@ -44,5 +44,5 @@ val iosModule = module {
     // Single instance of the PushNotificationHandler using the default implementation
     single<PushNotificationHandler> { DefaultPushNotificationHandler() }
 
-    single<DebugSource> { IosDebugSource() }
+    single<DebugSource> { IosDebugSource(get()) }
 }

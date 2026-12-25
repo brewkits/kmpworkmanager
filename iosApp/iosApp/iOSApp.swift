@@ -11,9 +11,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     // BGTaskScheduler crashes if the same identifier is registered twice.
     private static var registeredTaskIds: Set<String> = []
 
-    // The main window for the application.
-    var window: UIWindow?
-
     // --- Koin & KMP Integration ---
     var koinIos: KoinIOS!
 
@@ -55,23 +52,20 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         // Start the registration process for remote push notifications.
         registerForPushNotifications(application: application)
 
-        // --- Traditional UIKit Window Setup (NO Scene Delegate) ---
-
-        // Create the main application window
-        window = UIWindow(frame: UIScreen.main.bounds)
-        window?.backgroundColor = .systemBackground
-
-        // Create Compose UIViewController
-        let scheduler = koinIos.getScheduler()
-        let pushHandler = koinIos.getPushHandler()
-        let composeViewController = MainViewControllerKt.MainViewController(scheduler: scheduler, pushHandler: pushHandler)
-
-        // Set as root view controller and make window visible
-        window?.rootViewController = composeViewController
-        window?.makeKeyAndVisible()
-
-        // Return true to indicate that the app has launched successfully.
+        // The window is created in SceneDelegate. iOS also launches the app without a scene, to run a
+        // background task, so nothing that a task needs may be set up there.
         return true
+    }
+
+    /// iOS calls this when a background transfer has ended while the app was not running. The library calls
+    /// the completion handler.
+    func application(_ application: UIApplication,
+                     handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        IosBackgroundUrlSessionManager.shared.handleBackgroundEvents(
+            sessionIdentifier: identifier,
+            completionHandler: completionHandler
+        )
     }
 
     private func performSafeRegistration() {
@@ -83,6 +77,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         let scheduler = koinIos.getScheduler()
         let executor = koinIos.getSingleTaskExecutor()
         let chainExecutor = koinIos.getChainExecutor()
+        let dispatcher = koinIos.getDynamicTaskDispatcher()
 
         for taskId in taskIds {
             // Guard: BGTaskScheduler throws NSInternalInconsistencyException if the same
@@ -100,6 +95,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
                     IosBackgroundTaskHandler.shared.handleChainExecutorTask(
                         task: task,
                         chainExecutor: chainExecutor
+                    )
+                } else if taskId == "kmp_master_dispatcher_task" {
+                    // Runs the tasks whose ids are not in Info.plist
+                    IosBackgroundTaskHandler.shared.handleMasterDispatcherTask(
+                        task: task,
+                        dispatcher: dispatcher,
+                        scheduler: scheduler
                     )
                 } else {
                     // Delegate single-task execution to the library handler.
@@ -194,7 +196,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
                 let result = try await scheduler.enqueue(
                     id: "task-from-push-\(UUID().uuidString)",
                     trigger: trigger,
-                    workerClassName: "one-time-upload",
+                    workerClassName: WorkerTypes.shared.UPLOAD_WORKER,
                     constraints: constraints,
                     inputJson: nil,
                     policy: .replace,

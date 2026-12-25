@@ -6,6 +6,7 @@ import dev.brewkits.kmpworkmanager.background.domain.TaskCompletionEvent
 import dev.brewkits.kmpworkmanager.background.domain.TaskEventBus
 import dev.brewkits.kmpworkmanager.sample.utils.Logger
 import dev.brewkits.kmpworkmanager.sample.utils.LogTags
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -62,6 +63,9 @@ class BatchUploadWorker : IosWorker {
                     put("files", fileNames.joinToString(", "))
                 }
             )
+        } catch (e: CancellationException) {
+            // Cancelled, replaced, or out of time: the library has to see it.
+            throw e
         } catch (e: Exception) {
             Logger.e(LogTags.WORKER, "BatchUploadWorker failed: ${e.message}", e)
             TaskEventBus.emit(

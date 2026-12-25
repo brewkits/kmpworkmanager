@@ -1,6 +1,8 @@
 package dev.brewkits.kmpworkmanager.sample
 
 import android.app.Application
+import android.content.Context
+import dev.brewkits.demo.background.data.DemoAlarmReceiver
 import dev.brewkits.kmpworkmanager.KmpWorkManager
 import dev.brewkits.kmpworkmanager.KmpWorkManagerConfig
 import dev.brewkits.kmpworkmanager.background.domain.AndroidWorker
@@ -39,6 +41,13 @@ import org.koin.dsl.module
  */
 private class WrapperWorker(private val delegate: Worker) : AndroidWorker {
     override suspend fun doWork(input: String?, env: WorkerEnvironment): WorkerResult = delegate.doWork(input, env)
+
+    override fun close() = delegate.close()
+}
+
+/** Shows a notification for an exact alarm. The default receiver runs the worker of the task instead. */
+private class DemoTaskScheduler(context: Context) : NativeTaskScheduler(context) {
+    override fun getAlarmReceiverClass() = DemoAlarmReceiver::class.java
 }
 
 /**
@@ -111,7 +120,7 @@ class KMPWorkManagerApp : Application() {
         )
 
         val androidModule = module {
-            single<BackgroundTaskScheduler> { NativeTaskScheduler(androidContext()) }
+            single<BackgroundTaskScheduler> { DemoTaskScheduler(androidContext()) }
             single<DebugSource> { AndroidDebugSource(androidContext()) }
             single<AndroidWorkerFactory> { DemoWorkerFactory() }
         }
