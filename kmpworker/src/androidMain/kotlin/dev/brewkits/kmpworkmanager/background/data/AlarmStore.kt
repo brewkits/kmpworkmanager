@@ -111,36 +111,18 @@ internal object AlarmStore {
         }
 
         // 2. Prune orphaned overflow files in cacheDir.
-        // These are kmp_input_*.json files left behind when the process was killed before
-        // the worker could call overflowFilePath?.delete() in its finally block.
-        try {
-            val cacheDir = context.cacheDir
-            val zombies = cacheDir.listFiles { file ->
-                file.name.startsWith("kmp_input_") &&
-                    file.name.endsWith(".json") &&
-                    file.lastModified() < cutoff
-            } ?: emptyArray()
-
-            var freedBytes = 0L
-            for (file in zombies) {
-                freedBytes += file.length()
-                file.delete()
-            }
-
-            if (zombies.isNotEmpty()) {
-                Logger.i(
-                    LogTags.ALARM,
-                    "cleanupStaleAlarms: deleted ${zombies.size} orphaned overflow files " +
-                        "(${freedBytes / 1024} KB freed from cacheDir)"
-                )
-                totalRemoved += zombies.size
-            }
-        } catch (e: Exception) {
-            Logger.e(LogTags.ALARM, "cleanupStaleAlarms: failed to prune cacheDir overflow files", e)
-        }
+        totalRemoved += OverflowFileRegistry.deleteOrphans(context, maxAgeMs)
 
         return totalRemoved
     }
+
+    /** Ids of alarms due after [epochMs]. Unlike [getFutureAlarms], never removes an entry. */
+    fun idsDueAfter(context: Context, epochMs: Long): List<String> =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).all.values.mapNotNull { value ->
+            runCatching { JSONObject(value as String) }.getOrNull()
+                ?.takeIf { it.optLong("atMs") > epochMs }
+                ?.optString("id")
+        }
 
     /**
      * Returns all persisted alarm entries whose scheduled time is in the future.

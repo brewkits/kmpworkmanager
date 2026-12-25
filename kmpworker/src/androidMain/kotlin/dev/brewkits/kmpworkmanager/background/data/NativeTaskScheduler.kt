@@ -114,7 +114,6 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
          */
         internal const val CHAIN_STEP_INPUT_BUDGET_BYTES = 2048
         internal const val CHAIN_STEP_OUTPUT_BUDGET_BYTES = 6144
-        private const val ZOMBIE_FILE_MAX_AGE_MS = 24 * 60 * 60 * 1000L // 24 hours
 
         /**
          * Hard ceiling on the `inputJson` an exact alarm's [AlarmStore.save] will persist.
@@ -141,40 +140,12 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         }
 
         /**
-         * Scans `cacheDir` for overflow input-JSON files (`kmp_input_*.json`) older than
-         * [ZOMBIE_FILE_MAX_AGE_MS] and deletes them.
-         *
-         * Uses CoroutineScope with Dispatchers.IO to reuse system threads.
+         * Deletes overflow input files that no waiting work needs, once per process, on
+         * `Dispatchers.IO`. See [OverflowFileRegistry.deleteOrphans].
          */
         fun cleanupZombieInputFiles(context: Context) {
             if (cleanupStarted.getAndSet(true)) return
-            
-            val cacheDir = context.cacheDir
-            val cutoffMs = System.currentTimeMillis() - ZOMBIE_FILE_MAX_AGE_MS
-            
-            // Re-use I/O thread pool via Coroutines
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    val zombies = cacheDir.listFiles { file ->
-                        file.name.startsWith("kmp_input_") &&
-                            file.name.endsWith(".json") &&
-                            file.lastModified() < cutoffMs
-                    } ?: return@launch
-
-                    var deleted = 0
-                    var freed = 0L
-                    for (file in zombies) {
-                        freed += file.length()
-                        if (file.delete()) deleted++
-                    }
-
-                    if (deleted > 0) {
-                        Logger.i(LogTags.SCHEDULER, "Cleaned up $deleted zombie overflow file(s), freed ${freed / 1024}KB")
-                    }
-                } catch (e: Exception) {
-                    Logger.w(LogTags.SCHEDULER, "Zombie file cleanup failed: ${e.message}")
-                }
-            }
+            CoroutineScope(Dispatchers.IO).launch { OverflowFileRegistry.deleteOrphans(context) }
         }
     }
 

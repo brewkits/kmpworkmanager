@@ -46,6 +46,7 @@ import platform.Foundation.dateByAddingTimeInterval
  * @param tasksDir resolves the one-time task metadata directory.
  * @param periodicDir resolves the periodic task metadata directory.
  */
+@Suppress("TooManyFunctions") // One small function per query over the same two directories.
 internal class TaskMetadataStore(
     private val io: StorageFileIo,
     private val persistenceJson: Json,
@@ -189,8 +190,24 @@ internal class TaskMetadataStore(
         return matches
     }
 
+    /** Ids of one-time tasks whose metadata was last written before [cutoff]. */
+    fun oneTimeTaskIdsWrittenBefore(cutoff: NSDate): List<String> =
+        listOneTimeTaskIdsDecoded().filter { isWrittenBefore(it, cutoff) }.toList()
+
+    /** Deletes the metadata unless it was written again since [oneTimeTaskIdsWrittenBefore]. */
+    fun deleteOneTimeMetadataWrittenBefore(id: String, cutoff: NSDate) {
+        if (isWrittenBefore(id, cutoff)) deleteTaskMetadata(id, periodic = false)
+    }
+
+    private fun isWrittenBefore(id: String, cutoff: NSDate): Boolean {
+        val path = tasksDir().safeAppend("${id.encodeAsPathComponent()}.json").path ?: return false
+        val written = io.fileManager.attributesOfItemAtPath(path, null)?.get(NSFileModificationDate) as? NSDate
+        return written != null && written.compare(cutoff) == NSOrderedAscending
+    }
+
     /**
-     * Cleanup stale metadata older than specified days
+     * Deletes all metadata older than [olderThanDays], **including that of tasks still
+     * scheduled**. Maintenance uses `IosFileStorage.cleanupOrphanedTaskMetadata` instead.
      */
     fun cleanupStaleMetadata(olderThanDays: Int = 7) {
         val cutoffDate = NSDate().dateByAddingTimeInterval(-olderThanDays.toDouble() * 86400)

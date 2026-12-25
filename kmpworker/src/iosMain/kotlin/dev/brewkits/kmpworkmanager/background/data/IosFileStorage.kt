@@ -12,6 +12,7 @@ import dev.brewkits.kmpworkmanager.background.domain.TaskRequest
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import kotlinx.cinterop.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -312,6 +313,7 @@ constructor(
          * - Minimal performance impact (flush still batched)
          */
 
+        private const val ORPHAN_AGE_SECONDS = 7 * 86_400.0
         private const val BASE_DIR_NAME = "dev.brewkits.kmpworkmanager"
         private const val QUEUE_FILE_NAME = "queue.jsonl"
         private const val CHAINS_DIR_NAME = "chains"
@@ -405,6 +407,7 @@ constructor(
             // both lazily seed the counter from disk on first use when it is UNINITIALIZED,
             // and dequeueTask is a no-op on the counter while UNINITIALIZED. Removing the
             // only concurrent writer makes the counter math deterministic.
+            cleanupOrphanedTaskMetadata()
             val hoursSinceLastMaintenance = maintenance.hoursSinceLastMaintenance()
 
             if (hoursSinceLastMaintenance >= 24) {
@@ -508,15 +511,50 @@ constructor(
     fun cleanupStaleDeletedMarkers() = chainDefinitionStore.cleanupStaleDeletedMarkers()
 
     /**
-     * Perform periodic maintenance tasks: stale marker cleanup and metadata cleanup.
-     * Called from the init block with a startup delay to avoid blocking app launch.
+     * Removes stale deleted markers and records that maintenance ran.
+     * Task metadata is handled by [cleanupOrphanedTaskMetadata], which has to suspend.
      */
-    fun performMaintenanceTasks() = maintenance.runMaintenance(
-        listOf(
-            { cleanupStaleDeletedMarkers() },
-            { cleanupStaleMetadata(olderThanDays = 7) }
-        )
-    )
+    fun performMaintenanceTasks() = maintenance.runMaintenance(listOf { cleanupStaleDeletedMarkers() })
+
+    /**
+     * Deletes metadata of one-time tasks that nothing will run any more, once it is a week old.
+     *
+     * Age alone says little, since iOS may not wake an app for weeks. These are kept:
+     *  - periodic tasks: they run until cancelled, and [NativeTaskScheduler.cancel] deletes them;
+     *  - tasks in the dynamic queue;
+     *  - tasks with their own Info.plist identifier: only iOS knows whether one is pending, and
+     *    there are too few of them to accumulate;
+     *  - exact alarms, until a week after they were due, for the catch-up at the next app start.
+     */
+    @Suppress("TooGenericExceptionCaught") // Housekeeping must not take the app launch down.
+    internal suspend fun cleanupOrphanedTaskMetadata(
+        dedicatedTaskIds: Set<String> = InfoPlistReader.readPermittedTaskIds()
+    ) {
+        // An app extension has no identifiers of its own and cannot tell which are in use.
+        if (dedicatedTaskIds.isEmpty()) return
+        try {
+            val cutoff = NSDate().dateByAddingTimeInterval(-ORPHAN_AGE_SECONDS)
+            val old = taskMetadataStore.oneTimeTaskIdsWrittenBefore(cutoff)
+            if (old.isEmpty()) return
+            // Read after listing: a task queued since then is in it.
+            val waiting = dedicatedTaskIds + chainQueue.getQueuedTaskIds()
+            val orphans = old.filter { it !in waiting && !isExactAlarmStillUseful(it, cutoff) }
+            orphans.forEach { taskMetadataStore.deleteOneTimeMetadataWrittenBefore(it, cutoff) }
+            if (orphans.isNotEmpty()) {
+                Logger.i(LogTags.SCHEDULER, "Deleted metadata of ${orphans.size} task(s) that nothing will run")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(LogTags.SCHEDULER, "Task metadata cleanup failed", e)
+        }
+    }
+
+    private fun isExactAlarmStillUseful(id: String, cutoff: NSDate): Boolean {
+        val meta = loadTaskMetadata(id, periodic = false)
+        val dueMs = meta?.takeIf { it["exactAlarm"] == "true" }?.get("targetTime")?.toLongOrNull()
+        return dueMs != null && dueMs / 1000.0 > cutoff.timeIntervalSince1970
+    }
 
     /**
      * Returns true when maintenance is overdue based on the given hour interval.
@@ -679,7 +717,7 @@ constructor(
         tag: String? = null
     ): List<Pair<String, Boolean>> = taskMetadataStore.findTaskIdsByWorkerOrTag(workerClassName, tag)
 
-    /** Cleanup stale metadata older than [olderThanDays] days. */
+    /** Deletes all metadata older than [olderThanDays] days, even that of tasks still scheduled. */
     fun cleanupStaleMetadata(olderThanDays: Int = 7) =
         taskMetadataStore.cleanupStaleMetadata(olderThanDays)
 

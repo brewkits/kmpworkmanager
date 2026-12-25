@@ -56,8 +56,8 @@ enum class TaskQoSProfile(
      * Sets no network requirement. If the work needs one, add it, so that being offline does
      * not count as a failure: `CRITICAL_DEFERRED.constraints.copy(requiresNetwork = true)`.
      *
-     * Keep `inputJson` small: on Android, input too large for WorkManager is kept in `cacheDir`
-     * and removed after 24 hours, so a task that waits longer loses it.
+     * Keep `inputJson` small: on Android, input too large for WorkManager is kept in `cacheDir`,
+     * which the system may clear while the task waits.
      */
     CRITICAL_DEFERRED(
         // An explicit ceiling because -1 means "platform default", which is 5 attempts on iOS

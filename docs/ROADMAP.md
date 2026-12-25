@@ -582,11 +582,8 @@ v2.6 polishes the rough edges that surface during on-call.
   HTTP workers. Each row names the test behind it, or says there is none.
 - ✅ [`docs/SRE_RUNBOOK.md`](./SRE_RUNBOOK.md) — "my task is not running", built on the messages
   the library really logs.
-- ⏳ **Found while writing them, not fixed yet** — clean-up that deletes data of work still waiting:
-  - iOS: `cleanupStaleMetadata` removes task metadata untouched for 7 days, including that of a
-    task that is still scheduled. It then fails with `No metadata found`.
-  - Android: overflow input files in `cacheDir` are removed after 24 hours, including those of
-    work still enqueued (a long delay, or an unmet constraint).
+- ✅ Found while writing them, fixed in 3.5.1: clean-up deleted data of work still waiting (iOS task
+  metadata after 7 days, Android overflow input after 24 hours).
 
 ### 3. iOS Live Activity helper — ✅ shipped in 3.2.0
 - ✅ `IosLiveActivityBridge` (expect/actual) — lightweight Kotlin/Native bridge that subscribes

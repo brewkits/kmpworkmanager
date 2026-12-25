@@ -141,6 +141,8 @@ abstract class AlarmBootReceiver : BroadcastReceiver() {
                             try {
                                 tempFile.bufferedWriter().use { it.write(metadata.inputJson) }
                                 putExtra(AlarmReceiver.EXTRA_INPUT_JSON_FILE, tempFile.absolutePath)
+                                // Without an owner, clean-up would delete it before a far-off alarm.
+                                OverflowFileRegistry.register(context, metadata.id, tempFile.absolutePath)
                                 Logger.d(LogTags.ALARM, "Alarm input JSON overflow during reboot — spilled to file: ${tempFile.name}")
                             } catch (e: Exception) {
                                 Logger.e(LogTags.ALARM, "Failed to spill reboot alarm JSON to file — using inline (danger of crash)", e)

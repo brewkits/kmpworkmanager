@@ -67,7 +67,7 @@ let transfers = reader?.pendingTransfers() ?? []    // background URLSession up/
 
 > **Replace `IosFileStorage(baseDirectory = …)` in extensions.** Earlier versions of this page
 > recommended it. It is not read-only: creating one starts the library's maintenance, which
-> deletes task metadata older than 7 days, and loading a corrupt file deletes that file. Its
+> deletes old files, and loading a corrupt file deletes that file. Its
 > constructor is deprecated since v3.5.1 and leaves the public API in 4.0.
 
 ## Live cross-process sharing (Darwin notifications) — not yet built

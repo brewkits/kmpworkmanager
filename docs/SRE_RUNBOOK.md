@@ -107,14 +107,14 @@ since the cause may be temporary, up to `maxRetries`. Without `maxRetries` that 
 |---|---|
 | It finished long ago and its history was pruned | — |
 | It was enqueued under another id, or the app's data was cleared | — |
-| iOS: it waited more than 7 days | `No metadata found for task` or `No metadata found for dynamic task`. Task data untouched for 7 days is deleted, **even if the task is still scheduled**. Enqueue long-lived tasks again at every launch |
+| iOS, up to 3.5.0: it waited more than 7 days | `No metadata found for task` or `No metadata found for dynamic task`. Clean-up deleted data of tasks still scheduled. Fixed in 3.5.1; tasks already affected must be enqueued again |
 
 ## It starts and fails at once
 
 | Log | Cause |
 |---|---|
 | Android `Worker not found`, iOS `Could not create worker` | The factory does not know the name: the class was renamed or obfuscated. Set `@Worker(name = …)`, and `aliases` for old names |
-| Android `Overflow input file missing` | Large input is kept in `cacheDir`, which the system may clear, and which the library clears of files older than 24 hours **even if the task is still waiting**. For work that may wait longer, store the data yourself and pass its path |
+| Android `Overflow input file missing` | Large input is kept in `cacheDir`, which the system may clear when storage is low. Up to 3.5.0 the library also deleted it after 24 hours. For work that may wait long, store the data yourself and pass its path |
 | iOS `this transfer was started with TLS pinning` | Pins were not configured before `handleBackgroundEvents` |
 | iOS `exhausted retry budget`, Android `retry cap reached` | It failed as often as allowed. iOS allows 5 runs unless `maxRetries` says otherwise |
 

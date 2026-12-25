@@ -333,6 +333,9 @@ internal class ChainQueueRepository(
      */
     internal suspend fun isTaskInDynamicQueue(id: String): Boolean = tasksQueue.getAllItems().contains(id)
 
+    /** Every task id waiting in the dynamic-task queue. */
+    internal suspend fun getQueuedTaskIds(): List<String> = tasksQueue.getAllItems()
+
     /**
      * Get current tasks queue size.
      */
