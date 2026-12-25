@@ -5,12 +5,16 @@ import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.workers.config.CompressionLevel
 import dev.brewkits.kmpworkmanager.workers.config.FileCompressionConfig
 import dev.brewkits.kmpworkmanager.workers.utils.SecurityValidator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -43,6 +47,9 @@ internal actual suspend fun platformCompress(config: FileCompressionConfig): Wor
         return WorkerResult.Failure("Input file/directory does not exist: ${config.inputPath}")
     }
 
+    val unsafe = unsafeCompressionPaths(inputFile.canonicalPath, outputFile.canonicalPath, config.deleteOriginal)
+    if (unsafe != null) return WorkerResult.Failure(unsafe)
+
     // Create parent directory if needed
     outputFile.parentFile?.let { parent ->
         if (!parent.exists()) {
@@ -50,6 +57,10 @@ internal actual suspend fun platformCompress(config: FileCompressionConfig): Wor
             Logger.d("FileCompressionWorker", "Created parent directory: ${parent.absolutePath}")
         }
     }
+
+    val partial = File(partialArchivePath(config.outputPath))
+    val archive = setOf(outputFile.canonicalFile, partial.canonicalFile)
+    val job = currentCoroutineContext()
 
     return try {
         val originalSize: Long
@@ -59,7 +70,7 @@ internal actual suspend fun platformCompress(config: FileCompressionConfig): Wor
             CompressionLevel.HIGH -> 9
         }
 
-        ZipOutputStream(FileOutputStream(outputFile)).use { zipOut ->
+        ZipOutputStream(FileOutputStream(partial)).use { zipOut ->
             zipOut.setLevel(zipCompressionLevel)
 
             if (inputFile.isDirectory) {
@@ -67,15 +78,18 @@ internal actual suspend fun platformCompress(config: FileCompressionConfig): Wor
                     zipOut,
                     inputFile,
                     inputFile.name,
-                    config.excludePatterns ?: emptyList()
+                    skip = { isExcluded(it.name, config.excludePatterns) || it.canonicalFile in archive },
+                    checkActive = job::ensureActive
                 )
             } else {
                 originalSize = inputFile.length()
-                compressFile(zipOut, inputFile, inputFile.name)
+                compressFile(zipOut, inputFile, inputFile.name, job::ensureActive)
             }
 
             zipOut.finish()
         }
+        // Atomic, and only now: an earlier archive stays until the new one is complete.
+        if (!partial.renameTo(outputFile)) throw IOException("Cannot write ${config.outputPath}")
 
         val compressedSize = outputFile.length()
         val compressionRatio = if (originalSize > 0) {
@@ -115,12 +129,12 @@ internal actual suspend fun platformCompress(config: FileCompressionConfig): Wor
                 put("deletedOriginal", config.deleteOriginal)
             }
         )
+    } catch (e: CancellationException) {
+        partial.delete()
+        throw e
     } catch (e: Exception) {
         Logger.e("FileCompressionWorker", "Compression failed", e)
-        // Cleanup partial zip file
-        if (outputFile.exists()) {
-            outputFile.delete()
-        }
+        partial.delete()
         WorkerResult.Failure("Compression failed: ${e.message}")
     }
 }
@@ -132,25 +146,26 @@ private fun compressDirectory(
     zipOut: ZipOutputStream,
     directory: File,
     baseName: String,
-    excludePatterns: List<String>
+    skip: (File) -> Boolean,
+    checkActive: () -> Unit
 ): Long {
     var totalSize = 0L
-    val files = directory.listFiles() ?: return 0L
+    val files = directory.listFiles() ?: throw IOException("Cannot read folder ${directory.path}")
 
     for (file in files) {
         val entryName = "$baseName/${file.name}"
 
         // Check if file should be excluded
-        if (shouldExclude(file.name, excludePatterns)) {
+        if (skip(file)) {
             Logger.d("FileCompressionWorker", "Excluded: $entryName")
             continue
         }
 
         if (file.isDirectory) {
-            totalSize += compressDirectory(zipOut, file, entryName, excludePatterns)
+            totalSize += compressDirectory(zipOut, file, entryName, skip, checkActive)
         } else {
             totalSize += file.length()
-            compressFile(zipOut, file, entryName)
+            compressFile(zipOut, file, entryName, checkActive)
         }
     }
 
@@ -160,7 +175,7 @@ private fun compressDirectory(
 /**
  * Compresses a single file into the ZIP stream.
  */
-private fun compressFile(zipOut: ZipOutputStream, file: File, entryName: String) {
+private fun compressFile(zipOut: ZipOutputStream, file: File, entryName: String, checkActive: () -> Unit) {
     BufferedInputStream(FileInputStream(file), 8192).use { bis ->
         val entry = ZipEntry(entryName)
         entry.time = file.lastModified()
@@ -169,47 +184,10 @@ private fun compressFile(zipOut: ZipOutputStream, file: File, entryName: String)
         val buffer = ByteArray(8192)
         var length: Int
         while (bis.read(buffer).also { length = it } != -1) {
+            checkActive()
             zipOut.write(buffer, 0, length)
         }
 
         zipOut.closeEntry()
     }
-}
-
-/**
- * Checks if a file name matches any of the exclude patterns.
- */
-private fun shouldExclude(fileName: String, patterns: List<String>): Boolean {
-    for (pattern in patterns) {
-        when {
-            // Extension pattern: *.tmp
-            pattern.startsWith("*.") -> {
-                val extension = pattern.substring(1)
-                if (fileName.endsWith(extension, ignoreCase = true)) {
-                    return true
-                }
-            }
-            // Suffix pattern: *backup
-            pattern.startsWith("*") -> {
-                val suffix = pattern.substring(1)
-                if (fileName.endsWith(suffix, ignoreCase = true)) {
-                    return true
-                }
-            }
-            // Prefix pattern: temp*
-            pattern.endsWith("*") -> {
-                val prefix = pattern.substring(0, pattern.length - 1)
-                if (fileName.startsWith(prefix, ignoreCase = true)) {
-                    return true
-                }
-            }
-            // Exact match
-            else -> {
-                if (fileName.equals(pattern, ignoreCase = true)) {
-                    return true
-                }
-            }
-        }
-    }
-    return false
 }

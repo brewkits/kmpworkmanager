@@ -19,20 +19,25 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import platform.Foundation.NSDate
 import platform.Foundation.NSError
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileManagerItemReplacementWithoutDeletingBackupItem
+import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLAuthenticationChallenge
 import platform.Foundation.NSURLCredential
+import platform.Foundation.NSURLResponse
 import platform.Foundation.NSURLSession
 import platform.Foundation.NSURLSessionAuthChallengeDisposition
 import platform.Foundation.NSURLSessionConfiguration
@@ -45,6 +50,7 @@ import platform.Foundation.uploadTaskWithRequest
 import platform.Foundation.setValue
 import platform.Foundation.timeIntervalSince1970
 import platform.darwin.NSObject
+import kotlin.concurrent.AtomicReference
 
 /**
  * Singleton that owns one or more background `NSURLSession`s so downloads survive app
@@ -88,6 +94,34 @@ object IosBackgroundUrlSessionManager {
     internal val sessions: MutableMap<String, NSURLSession> = mutableMapOf()
     internal val completionHandlers: MutableMap<String, () -> Unit> = mutableMapOf()
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Reports of finished transfers that are still being stored. */
+    private val reports = AtomicReference<List<Job>>(emptyList())
+
+    /**
+     * Stores and publishes the outcome of a transfer, then forgets the transfer. In that order: if the
+     * app is suspended in between, the outcome is not lost.
+     */
+    internal fun report(sessionId: String, taskId: Long, event: TaskCompletionEvent) {
+        val job = scope.launch {
+            TaskEventManager.emit(event)
+            BackgroundDownloadStateStore.remove(sessionId, taskId)
+        }
+        while (true) {
+            val old = reports.value
+            if (reports.compareAndSet(old, old.filter { it.isActive } + job)) return
+        }
+    }
+
+    /**
+     * iOS may suspend the app as soon as its completion handler has run, so wait for the reports first.
+     * Not forever: iOS also ends an app that never calls the handler.
+     */
+    internal suspend fun awaitReports() {
+        withTimeoutOrNull(REPORT_TIMEOUT_MS) { reports.value.joinAll() }
+    }
+
+    private const val REPORT_TIMEOUT_MS = 5_000L
 
     /**
      * Extra server-certificate check for background transfers, or `null` for none. Set by
@@ -136,11 +170,14 @@ object IosBackgroundUrlSessionManager {
             config.setSessionSendsLaunchEvents(true)
             // Default: opportunistic — host can override via `isDiscretionary` per download.
             config.setDiscretionary(false)
-            sharedContainerIdentifier?.let { config.setSharedContainerIdentifier(it) }
+            // After a relaunch iOS names only the session; the App Group comes from its transfers.
+            (sharedContainerIdentifier ?: BackgroundDownloadStateStore.sharedContainerOf(sessionIdentifier))
+                ?.let { config.setSharedContainerIdentifier(it) }
             NSURLSession.sessionWithConfiguration(
                 configuration = config,
                 delegate = IosBackgroundUrlSessionManagerDelegate(),
-                delegateQueue = NSOperationQueue()
+                // Serial, as URLSession asks for: a transfer's callbacks must stay in order.
+                delegateQueue = NSOperationQueue().apply { maxConcurrentOperationCount = 1 }
             )
         }
     }
@@ -192,6 +229,7 @@ object IosBackgroundUrlSessionManager {
                 createdAtMs = (NSDate().timeIntervalSince1970() * 1000.0).toLong(),
                 transferType = BackgroundDownloadStateStore.TransferType.DOWNLOAD,
                 pinned = isPinned(config.url),
+                sharedContainerIdentifier = config.sharedContainerIdentifier,
             )
         )
 
@@ -238,6 +276,7 @@ object IosBackgroundUrlSessionManager {
                 transferType = BackgroundDownloadStateStore.TransferType.UPLOAD,
                 sourcePath = config.filePath,
                 pinned = isPinned(config.url),
+                sharedContainerIdentifier = config.sharedContainerIdentifier,
             )
         )
 
@@ -288,6 +327,15 @@ internal class IosBackgroundUrlSessionManagerDelegate : NSObject(), NSURLSession
             Logger.w(LogTags.WORKER, "Background download completed but session has no identifier (id=$id)")
             return
         }
+        finishDownload(sessionId, id, didFinishDownloadingToURL, downloadTask.response)
+    }
+
+    internal fun finishDownload(
+        sessionId: String,
+        id: Long,
+        didFinishDownloadingToURL: NSURL,
+        response: NSURLResponse?
+    ) {
         // Synchronous disk read — see BackgroundDownloadStateStore.getSync KDoc for why
         // this is safe (atomic writes + serial delegate callbacks).
         val entry = BackgroundDownloadStateStore.getSync(sessionId, id)
@@ -303,9 +351,23 @@ internal class IosBackgroundUrlSessionManagerDelegate : NSObject(), NSURLSession
 
         val savePath = entry.savePath
         val workerName = entry.workerName
+        fun report(success: Boolean, message: String) = IosBackgroundUrlSessionManager
+            .report(sessionId, id, TaskCompletionEvent(taskName = workerName, success = success, message = message))
+
+        // URLSession calls this for an error page too. Whatever is at savePath now is worth more than that.
+        httpFailure(response)?.let {
+            Logger.e(LogTags.WORKER, "Background download failed: id=$id $it")
+            return report(success = false, message = it)
+        }
         try {
             val fm = NSFileManager.defaultManager
             val destURL = NSURL.fileURLWithPath(savePath)
+            fm.createDirectoryAtPath(
+                savePath.substringBeforeLast('/'),
+                withIntermediateDirectories = true,
+                attributes = null,
+                error = null
+            )
             val moved = if (fm.fileExistsAtPath(savePath)) {
                 // Destination already exists — use replaceItemAtURL for a true atomic swap
                 // instead of delete-then-move: a crash between removeItemAtPath and
@@ -343,24 +405,13 @@ internal class IosBackgroundUrlSessionManagerDelegate : NSObject(), NSURLSession
                 }
             }
             if (moved) {
-                emitCompletion(workerName, success = true, message = "Background download saved to $savePath")
+                report(success = true, message = "Background download saved to $savePath")
             } else {
-                emitCompletion(
-                    workerName,
-                    success = false,
-                    message = "Failed to move downloaded file to $savePath for id=$id"
-                )
+                report(success = false, message = "Failed to move downloaded file to $savePath for id=$id")
             }
         } catch (e: Exception) {
             Logger.e(LogTags.WORKER, "Background download finalize failed for id=$id", e)
-            emitCompletion(workerName, success = false, message = "Finalize failed: ${e.message}")
-        } finally {
-            // Async cleanup — safe to remove now because the file move (success or
-            // failure) is already done. Suspending here is fine since iOS has all the
-            // data it needs and only cares about us returning quickly.
-            IosBackgroundUrlSessionManager.scope.launch {
-                BackgroundDownloadStateStore.remove(sessionId, id)
-            }
+            report(success = false, message = "Finalize failed: ${e.message}")
         }
     }
 
@@ -371,42 +422,30 @@ internal class IosBackgroundUrlSessionManagerDelegate : NSObject(), NSURLSession
     ) {
         val id = task.taskIdentifier.toLong()
         val sessionId = session.configuration.identifier ?: return
-        val err = didCompleteWithError
-        val entry = BackgroundDownloadStateStore.getSync(sessionId, id)
-
-        // Downloads: `didFinishDownloadingToURL` already emitted the success event and
-        // already removed the state entry — only surface explicit failures here.
-        //
-        // Uploads have no equivalent "here's your data" callback (there's no file for us to
-        // move), so this is the ONLY completion signal an upload gets: emit success here
-        // when there's no error, not just failures.
-        if (entry?.transferType == BackgroundDownloadStateStore.TransferType.UPLOAD) {
-            val workerName = entry.workerName
-            if (err == null) {
-                emitCompletion(workerName, success = true, message = "Background upload completed")
-            } else {
-                Logger.e(LogTags.WORKER, "Background upload failed: id=$id error=${err.localizedDescription}")
-                emitCompletion(workerName, success = false, message = err.localizedDescription)
-            }
-            IosBackgroundUrlSessionManager.scope.launch {
-                BackgroundDownloadStateStore.remove(sessionId, id)
-            }
-            return
-        }
-
-        if (err != null) {
-            val workerName = entry?.workerName ?: "IosBackgroundDownloadWorker"
-            Logger.e(
-                LogTags.WORKER,
-                "Background download failed: id=$id error=${err.localizedDescription}"
-            )
-            emitCompletion(workerName, success = false, message = err.localizedDescription)
-            // Failure path: clean up state ourselves since didFinishDownloadingToURL won't fire.
-            IosBackgroundUrlSessionManager.scope.launch {
-                BackgroundDownloadStateStore.remove(sessionId, id)
-            }
-        }
+        finishTask(sessionId, id, task.response, didCompleteWithError)
     }
+
+    internal fun finishTask(sessionId: String, id: Long, response: NSURLResponse?, error: NSError?) {
+        val entry = BackgroundDownloadStateStore.getSync(sessionId, id)
+        val isUpload = entry?.transferType == BackgroundDownloadStateStore.TransferType.UPLOAD
+        // A download that did arrive was reported by finishDownload. An upload is reported only here,
+        // and `error` says nothing about the server's answer.
+        val failure = error?.localizedDescription ?: if (isUpload) httpFailure(response) else return
+        if (failure != null) Logger.e(LogTags.WORKER, "Background transfer failed: id=$id error=$failure")
+        IosBackgroundUrlSessionManager.report(
+            sessionId,
+            id,
+            TaskCompletionEvent(
+                taskName = entry?.workerName ?: "IosBackgroundDownloadWorker",
+                success = failure == null,
+                message = failure ?: "Background upload completed"
+            )
+        )
+    }
+
+    /** Why the server's answer means the transfer failed, or `null` if it did not. */
+    private fun httpFailure(response: NSURLResponse?): String? =
+        (response as? NSHTTPURLResponse)?.statusCode?.takeIf { it !in 200L..299L }?.let { "HTTP $it" }
 
     // The session-level variant is deliberately not implemented: without it, URLSession sends
     // server-trust challenges here, where the task tells us which transfer is asking.
@@ -435,6 +474,7 @@ internal class IosBackgroundUrlSessionManagerDelegate : NSObject(), NSURLSession
         // and invoke on the main queue (UIKit requirement).
         val ident = session.configuration.identifier ?: return
         IosBackgroundUrlSessionManager.scope.launch {
+            IosBackgroundUrlSessionManager.awaitReports()
             val handler = IosBackgroundUrlSessionManager.sessionsMutex.withLock {
                 IosBackgroundUrlSessionManager.completionHandlers.remove(ident)
             }
@@ -443,19 +483,6 @@ internal class IosBackgroundUrlSessionManagerDelegate : NSObject(), NSURLSession
                     handler.invoke()
                 }
             }
-        }
-    }
-
-    private fun emitCompletion(workerName: String, success: Boolean, message: String) {
-        IosBackgroundUrlSessionManager.scope.launch {
-            TaskEventManager.emit(
-                TaskCompletionEvent(
-                    taskName = workerName,
-                    success = success,
-                    message = message,
-                    outputData = null
-                )
-            )
         }
     }
 }

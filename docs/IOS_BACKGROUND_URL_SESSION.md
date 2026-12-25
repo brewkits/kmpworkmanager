@@ -93,7 +93,7 @@ actually appears on disk:
 TaskEventBus.events
     .filter { it.taskName == "IosBackgroundDownloadWorker" }
     .collect { event ->
-        if (event.success) {
+        if (event.success) { // the server answered 2xx; before 3.5.1 any answer counted
             // event.message includes the resolved savePath
         } else {
             // Reschedule, surface to the user, etc.

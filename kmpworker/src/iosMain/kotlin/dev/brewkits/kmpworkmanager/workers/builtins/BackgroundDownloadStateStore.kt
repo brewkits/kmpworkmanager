@@ -98,6 +98,9 @@ internal object BackgroundDownloadStateStore {
         // LIFECYCLE: fixed at enqueue, never updated; dies with the entry. It records what the
         //            transfer was promised, so changing pins later must not rewrite it.
         val pinned: Boolean = false,
+        /** App Group of the session, to create it again the same way after a relaunch. `null` before 3.5.1. */
+        // LIFECYCLE: fixed at enqueue, never updated; dies with the entry.
+        val sharedContainerIdentifier: String? = null,
     ) {
         /** Stable composite key — see class KDoc. */
         val key: String get() = "$sessionIdentifier:$taskIdentifier"
@@ -250,6 +253,14 @@ internal object BackgroundDownloadStateStore {
     suspend fun get(sessionIdentifier: String, taskIdentifier: Long): Entry? = mutex.withLock {
         ensureCacheLoaded()
         cache?.get("$sessionIdentifier:$taskIdentifier")
+    }
+
+    /** The App Group that transfers still in flight on [sessionIdentifier] were started with, if any. */
+    suspend fun sharedContainerOf(sessionIdentifier: String): String? = mutex.withLock {
+        ensureCacheLoaded()
+        cache.orEmpty().values.firstNotNullOfOrNull { entry ->
+            entry.sharedContainerIdentifier.takeIf { entry.sessionIdentifier == sessionIdentifier }
+        }
     }
 
     /**
