@@ -56,7 +56,10 @@ internal class TaskRun(
         val entry = TaskRuns.start(storage.runKey(taskId), job)
         try {
             prepare(entry)?.let { return it }
-            val result = withContext(job) { executor.executeTask(worker, input, taskId = taskId) }
+            val attempt = saved[DynamicTaskDispatcher.META_ATTEMPT_COUNT]?.toIntOrNull() ?: 1
+            val result = withContext(job) {
+                executor.execute(worker, input, SingleTaskExecutor.DEFAULT_TIMEOUT_MS, taskId, attempt - 1)
+            }
             // The result is there, so it counts even if the caller is stopped right now.
             return withContext(NonCancellable) { Result(settle(entry, result), result) }
         } catch (e: CancellationException) {

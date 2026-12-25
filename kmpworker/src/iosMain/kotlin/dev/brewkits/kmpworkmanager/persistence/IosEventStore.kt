@@ -6,12 +6,11 @@ import dev.brewkits.kmpworkmanager.background.data.IosFileCoordinator
 import dev.brewkits.kmpworkmanager.background.domain.TaskCompletionEvent
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
-import kotlinx.cinterop.*
+import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import platform.Foundation.*
 
 /**
@@ -86,40 +85,19 @@ class IosEventStore(
                         return@coordinate
                     }
 
-                    val line = json.encodeToString(storedEvent) + "\n"
                     val path = safeUrl.path
                     if (path == null) {
                         skipReason = "coordinated URL has no filesystem path"
                         return@coordinate
                     }
-                    memScoped {
-                        val nsLine = line as NSString
-                        val data = nsLine.dataUsingEncoding(NSUTF8StringEncoding)
-                        if (data == null) {
-                            skipReason = "event JSON is not representable as UTF-8"
-                            return@memScoped
-                        }
-                        val handle = NSFileHandle.fileHandleForWritingAtPath(path)
-                        if (handle != null) {
-                            // closeFile() in finally — a throw out of seek/write previously
-                            // leaked the descriptor for the lifetime of the process.
-                            try {
-                                handle.seekToEndOfFile()
-                                handle.writeData(data)
-                            } finally {
-                                handle.closeFile()
-                            }
-                        } else if (!fileManager.createFileAtPath(path, data, null)) {
-                            skipReason = "createFileAtPath failed"
-                        }
-                    }
+                    appendLine(path, json.encodeToString(storedEvent))
                 }
                 skipReason?.let { error("IosEventStore: event not persisted — $it") }
 
                 Logger.d(LogTags.SCHEDULER, "IosEventStore: Saved event $eventId for task ${event.taskName}")
 
                 if (config.autoCleanup && shouldPerformCleanup()) {
-                    performCleanupInternal()
+                    cleanUpAfterSave()
                     lastCleanupTimeMs = (NSDate().timeIntervalSince1970 * 1000).toLong()
                 }
 
@@ -184,7 +162,11 @@ class IosEventStore(
 
     override suspend fun clearAll() = withContext(IosDispatchers.IO) {
         fileLock.withLock {
-            writeFileAtomic(eventsFileURL, "")
+            try {
+                writeEventsAtomic(emptyList())
+            } catch (e: Exception) {
+                Logger.e(LogTags.SCHEDULER, "IosEventStore: Failed to clear events", e)
+            }
         }
     }
 
@@ -200,14 +182,10 @@ class IosEventStore(
 
     // ── Private helpers ────────────────────────────────────────────────────────
 
-    private fun readAllLines(): List<String> {
-        val path = eventsFileURL.path ?: return emptyList()
-        if (!fileManager.fileExistsAtPath(path)) return emptyList()
-        val content = IosFileCoordinator.coordinateSync(eventsFileURL, write = false) { safeUrl ->
-            NSString.stringWithContentsOfURL(safeUrl, encoding = NSUTF8StringEncoding, error = null)
-        } ?: return emptyList()
-        return (content as String).lines().filter { it.isNotBlank() }
-    }
+    private fun readAllLines(): List<String> =
+        IosFileCoordinator.coordinateSync(eventsFileURL, write = false) { url ->
+            url.path?.takeIf(fileManager::fileExistsAtPath)?.let(::readLines)
+        }.orEmpty()
 
     private fun checkFreeSpace(url: NSURL): Long {
         val path = url.path ?: return 0L
@@ -223,7 +201,16 @@ class IosEventStore(
         return (attrs[NSFileSize] as? NSNumber)?.longValue ?: 0L >= config.cleanupFileSizeThresholdBytes
     }
 
-    private suspend fun performCleanupInternal() {
+    /** The event is saved by now, so a failure here is not one of saving it. */
+    private fun cleanUpAfterSave() {
+        try {
+            performCleanupInternal()
+        } catch (e: Exception) {
+            Logger.w(LogTags.SCHEDULER, "IosEventStore: Cleanup failed", e)
+        }
+    }
+
+    private fun performCleanupInternal() {
         val lines = readAllLines()
         val all = lines.mapNotNull<String, StoredEvent> { runCatching { json.decodeFromString<StoredEvent>(it) }.getOrNull() }
         val now: Long = (NSDate().timeIntervalSince1970() * 1000).toLong()
@@ -239,17 +226,9 @@ class IosEventStore(
         }
     }
 
-    private suspend fun writeEventsAtomic(events: List<StoredEvent>) {
-        val content = events.joinToString("\n") { json.encodeToString(it) } + if (events.isNotEmpty()) "\n" else ""
-        writeFileAtomic(eventsFileURL, content)
-    }
-
-    private fun writeFileAtomic(url: NSURL, content: String) {
-        IosFileCoordinator.coordinateSync(url, write = true) { safeUrl ->
-            memScoped {
-                val errorPtr = alloc<ObjCObjectVar<NSError?>>()
-                (content as NSString).writeToURL(safeUrl, atomically = true, encoding = NSUTF8StringEncoding, error = errorPtr.ptr)
-            }
+    private fun writeEventsAtomic(events: List<StoredEvent>) {
+        IosFileCoordinator.coordinateSync(eventsFileURL, write = true) { url ->
+            replaceLines(url.path ?: error("The URL of the events has no path"), events.map { json.encodeToString(it) })
         }
     }
 
@@ -266,6 +245,3 @@ class IosEventStore(
         }
     }
 }
-
-private fun NSURL.safeAppend(component: String): NSURL =
-    URLByAppendingPathComponent(component) ?: throw IllegalStateException("Failed URL build")

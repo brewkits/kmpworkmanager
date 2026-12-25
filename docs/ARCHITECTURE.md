@@ -76,7 +76,7 @@ Android's `PeriodicWorkRequest` has a minimum interval of 15 minutes. To support
 ## 📡 Observability & Telemetry
 
 - **EventBus**: Powered by `SharedFlow` (replay=0, buffer=64). Decoupled UI monitoring.
-- **Telemetry Hook**: Pluggable interface for production monitoring (Sentry, Crashlytics). We route internal errors (e.g., migration failures) through this hook.
+- **Telemetry Hook**: Pluggable interface for production monitoring (Sentry, Crashlytics). It reports tasks on both platforms, and whole chains on iOS. Internal errors go to the log, not to this hook.
 
 ---
 

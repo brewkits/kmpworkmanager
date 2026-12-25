@@ -33,12 +33,21 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
      *   this mirrors Android's `BaseKmpWorker`, which uses the WorkManager work id the
      *   same way). Falls back to [workerClassName] when not supplied.
      */
-    @Suppress("TooGenericExceptionCaught", "ReturnCount") // The worker and the factory are the app's code.
     suspend fun executeTask(
         workerClassName: String,
         input: String?,
         timeoutMs: Long = DEFAULT_TIMEOUT_MS,
         taskId: String? = null
+    ): WorkerResult = execute(workerClassName, input, timeoutMs, taskId, retryCount = 0)
+
+    /** @param retryCount How often the task has run before, for the history and the telemetry. */
+    @Suppress("TooGenericExceptionCaught", "ReturnCount") // The worker and the factory are the app's code.
+    internal suspend fun execute(
+        workerClassName: String,
+        input: String?,
+        timeoutMs: Long,
+        taskId: String?,
+        retryCount: Int
     ): WorkerResult {
         Logger.i(LogTags.WORKER, "Executing task: $workerClassName (timeout: ${timeoutMs}ms)")
 
@@ -55,7 +64,7 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
 
         suspend fun finish(result: WorkerResult): WorkerResult {
             Logger.i(LogTags.WORKER, "Task $workerClassName ended: $result")
-            recordCompletion(recordTaskId, workerClassName, result, startTime, startMonotonic)
+            recordCompletion(recordTaskId, workerClassName, result, startTime, startMonotonic, retryCount)
             return result
         }
 
@@ -69,6 +78,9 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
             return finish(WorkerResult.Failure("Cannot create $workerClassName: ${e.message}", shouldRetry = true))
         } ?: return finish(WorkerResult.Failure("Worker not found: $workerClassName"))
 
+        KmpWorkManagerRuntime.notifyTaskStarted(
+            TelemetryHook.TaskStartedEvent(workerClassName, platform = "ios", startedAtMs = startTime)
+        )
         return try {
             // Trying again after a timeout or an exception is right: it leaves open what was done.
             val result = withTimeoutOrNull(timeoutMs) {
@@ -138,12 +150,14 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
      * the record is durable before the caller observes the [WorkerResult] — matching
      * [ChainExecutor] and Android's `BaseKmpWorker`. See discussion #66 / issue #71.
      */
+    @Suppress("LongParameterList")
     private suspend fun recordCompletion(
         taskId: String,
         workerClassName: String,
         result: WorkerResult,
         startTime: Long,
-        startMonotonic: TimeSource.Monotonic.ValueTimeMark
+        startMonotonic: TimeSource.Monotonic.ValueTimeMark,
+        retryCount: Int
     ) {
         val shortName = workerClassName.substringAfterLast('.')
         val event = when (result) {
@@ -194,6 +208,7 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
                 is WorkerResult.Failure -> result.message
                 is WorkerResult.Retry -> "retry requested: ${result.reason}"
             }
+            notifyTelemetry(workerClassName, result, errorMessage, durationMs, retryCount)
             val record = ExecutionRecord(
                 id = NSUUID().UUIDString,
                 // No chain concept for a single task — the task's own id fills this slot,
@@ -207,7 +222,7 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
                 completedSteps = if (status == ExecutionStatus.SUCCESS) 1 else 0,
                 failedStep = if (status != ExecutionStatus.SUCCESS) 0 else null,
                 errorMessage = errorMessage,
-                retryCount = 0,
+                retryCount = retryCount,
                 platform = "ios",
                 workerClassNames = listOf(workerClassName)
             )
@@ -216,6 +231,38 @@ class SingleTaskExecutor(private val workerFactory: IosWorkerFactory) {
             } catch (e: Exception) {
                 Logger.w(LogTags.WORKER, "Failed to save execution history record for $workerClassName: ${e.message}")
             }
+        }
+    }
+
+    /** The same calls as from [ChainExecutor] and on Android. */
+    private fun notifyTelemetry(
+        workerClassName: String,
+        result: WorkerResult,
+        error: String?,
+        durationMs: Long,
+        retryCount: Int
+    ) {
+        if (result !is WorkerResult.Retry) {
+            KmpWorkManagerRuntime.notifyTaskCompleted(
+                TelemetryHook.TaskCompletedEvent(
+                    taskName = workerClassName,
+                    platform = "ios",
+                    success = error == null,
+                    durationMs = durationMs,
+                    errorMessage = error
+                )
+            )
+        }
+        if (error != null) {
+            KmpWorkManagerRuntime.notifyTaskFailed(
+                TelemetryHook.TaskFailedEvent(
+                    taskName = workerClassName,
+                    platform = "ios",
+                    error = error,
+                    durationMs = durationMs,
+                    retryCount = retryCount
+                )
+            )
         }
     }
 

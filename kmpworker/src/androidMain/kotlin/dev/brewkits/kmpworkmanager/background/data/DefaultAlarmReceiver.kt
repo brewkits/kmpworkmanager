@@ -74,6 +74,9 @@ internal class DefaultAlarmReceiver : BaseAlarmReceiver() {
 
         Logger.i(LogTags.ALARM, "Executing exact-alarm task '$taskId' — worker: $workerClassName")
 
+        KmpWorkManagerRuntime.notifyTaskStarted(
+            TelemetryHook.TaskStartedEvent(workerClassName, platform = "android", startedAtMs = startTime)
+        )
         val env = WorkerEnvironment(progressListener = null, isCancelled = { false })
         val result = try {
             worker.doWork(inputJson, env)

@@ -200,16 +200,6 @@ abstract class BaseKmpWorker : CoroutineWorker {
         var historyDuration = 0L
         var historyErrorMessage: String? = null
 
-        KmpWorkManagerRuntime.notifyTaskStarted(
-            TelemetryHook.TaskStartedEvent(
-                taskName = workerClassName,
-                chainId = chainId,
-                stepIndex = stepIndex,
-                platform = "android",
-                startedAtMs = startTime
-            )
-        )
-
         try {
             val resolvedInputJson = resolveInputJson()
 
@@ -277,6 +267,15 @@ abstract class BaseKmpWorker : CoroutineWorker {
                 return Result.retry()
             }
 
+            KmpWorkManagerRuntime.notifyTaskStarted(
+                TelemetryHook.TaskStartedEvent(
+                    taskName = workerClassName,
+                    chainId = chainId,
+                    stepIndex = stepIndex,
+                    platform = "android",
+                    startedAtMs = startTime
+                )
+            )
             val result = performWork(workerClassName, inputJson)
             val duration = System.currentTimeMillis() - startTime
             historyDuration = duration

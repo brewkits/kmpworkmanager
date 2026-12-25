@@ -4,6 +4,8 @@ import dev.brewkits.kmpworkmanager.persistence.EventStore
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Central manager for task completion events.
@@ -99,6 +101,7 @@ object TaskEventManager {
 
             return eventId
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive() // The caller was cancelled, which is no failure to save.
             Logger.e(LogTags.SCHEDULER, "TaskEventManager: Failed to emit event", e)
 
             // Still try to emit to EventBus even if persistence failed

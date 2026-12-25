@@ -47,33 +47,40 @@ interface TelemetryHook {
     fun onTaskStarted(event: TaskStartedEvent) {}
 
     /**
-     * Called after a worker completes — whether success or failure.
+     * Called after a worker completes — whether success or failure, but not if it returned
+     * [WorkerResult.Retry]. After a failure, [onTaskFailed] is called too.
      *
      * Use this to record duration, success rate, or close a performance span.
      */
     fun onTaskCompleted(event: TaskCompletedEvent) {}
 
     /**
-     * Called when a worker returns [WorkerResult.Failure] or throws an exception.
+     * Called when a worker returns [WorkerResult.Failure] or [WorkerResult.Retry], throws an exception, or
+     * cannot be created.
      *
      * Use this to send error reports to Sentry / Crashlytics.
      */
     fun onTaskFailed(event: TaskFailedEvent) {}
 
     // ── Chain-level events ───────────────────────────────────────────────────
+    //
+    // iOS only. On Android, WorkManager runs each task of a chain as work of its own, and nothing sees
+    // the chain as a whole. Use the task-level events there, which carry chainId and stepIndex.
 
     /**
-     * Called when all steps in a chain finish successfully.
+     * iOS only: called when all steps in a chain finish successfully. On Android, use
+     * [onTaskCompleted] with [TaskCompletedEvent.chainId].
      */
     fun onChainCompleted(event: ChainCompletedEvent) {}
 
     /**
-     * Called when a chain step fails and the chain is abandoned or re-queued.
+     * iOS only: called when a chain step fails and the chain is abandoned or re-queued. On Android, use
+     * [onTaskFailed] with [TaskFailedEvent.chainId].
      */
     fun onChainFailed(event: ChainFailedEvent) {}
 
     /**
-     * Called when a chain is skipped due to a passed deadline or REPLACE policy.
+     * iOS only: called when a chain is skipped due to a passed deadline or REPLACE policy.
      */
     fun onChainSkipped(event: ChainSkippedEvent) {}
 
@@ -120,7 +127,7 @@ interface TelemetryHook {
         val platform: String,
         val error: String,
         val durationMs: Long,
-        /** Number of times this chain has been retried so far. */
+        /** Number of times this chain, or a task without a chain, has been retried so far. */
         val retryCount: Int
     )
 

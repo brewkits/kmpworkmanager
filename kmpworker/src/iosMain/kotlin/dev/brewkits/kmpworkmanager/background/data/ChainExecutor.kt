@@ -773,10 +773,12 @@ class ChainExecutor(
         } catch (e: Exception) {
             Logger.e(LogTags.CHAIN, "The factory failed to create ${task.workerClassName}", e)
             return WorkerResult.Failure("Cannot create ${task.workerClassName}: ${e.message}", shouldRetry = true)
+                .also { report(task, it, chainId, stepIndex, retryCount, durationMs = 0) }
         }
         if (worker == null) {
             Logger.e(LogTags.CHAIN, "❌ Could not create worker for ${task.workerClassName}")
             return WorkerResult.Failure("Worker not found: ${task.workerClassName}")
+                .also { report(task, it, chainId, stepIndex, retryCount, durationMs = 0) }
         }
 
         // Durations are measured with a monotonic clock, because the wall clock may be set meanwhile.

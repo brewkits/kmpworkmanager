@@ -76,6 +76,7 @@ All methods have default no-op implementations — override only what you need. 
 
 ```kotlin
 interface TelemetryHook {
+    fun onTaskScheduled(event: TelemetryHook.TaskScheduledEvent) {}
     fun onTaskStarted(event: TelemetryHook.TaskStartedEvent) {}
     fun onTaskCompleted(event: TelemetryHook.TaskCompletedEvent) {}
     fun onTaskFailed(event: TelemetryHook.TaskFailedEvent) {}
@@ -85,10 +86,15 @@ interface TelemetryHook {
 }
 ```
 
+The three `onChain…` callbacks are called **on iOS only**. On Android, WorkManager runs each task of a chain as work of its own. Use the task events there: they carry `chainId` and `stepIndex`.
+
+After a failure, both `onTaskCompleted(success = false)` and `onTaskFailed` are called. If the worker returned `WorkerResult.Retry`, only `onTaskFailed` is.
+
 **Event types:**
 
 | Event class | Key fields |
 |---|---|
+| `TaskScheduledEvent` | `taskId`, `taskName`, `triggerType`, `initialDelayMs`, `platform` |
 | `TaskStartedEvent` | `taskName`, `chainId?`, `stepIndex?`, `platform`, `startedAtMs` |
 | `TaskCompletedEvent` | `taskName`, `chainId?`, `stepIndex?`, `platform`, `success`, `durationMs`, `errorMessage?` |
 | `TaskFailedEvent` | `taskName`, `chainId?`, `stepIndex?`, `platform`, `error`, `durationMs`, `retryCount` |
