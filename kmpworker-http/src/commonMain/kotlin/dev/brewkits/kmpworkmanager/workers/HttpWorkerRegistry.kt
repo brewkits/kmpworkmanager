@@ -6,6 +6,8 @@ import dev.brewkits.kmpworkmanager.workers.builtins.HttpDownloadWorker
 import dev.brewkits.kmpworkmanager.workers.builtins.HttpRequestWorker
 import dev.brewkits.kmpworkmanager.workers.builtins.HttpSyncWorker
 import dev.brewkits.kmpworkmanager.workers.builtins.HttpUploadWorker
+import dev.brewkits.kmpworkmanager.workers.builtins.ParallelHttpDownloadWorker
+import dev.brewkits.kmpworkmanager.workers.builtins.ParallelHttpUploadWorker
 
 /**
  * Registry for the Ktor-based built-in HTTP workers shipped in the `kmpworkmanager-http`
@@ -17,6 +19,8 @@ import dev.brewkits.kmpworkmanager.workers.builtins.HttpUploadWorker
  * - `HttpSyncWorker`: JSON synchronization (POST/GET JSON data)
  * - `HttpDownloadWorker`: Download files from HTTP/HTTPS URLs
  * - `HttpUploadWorker`: Upload files using multipart/form-data
+ * - `ParallelHttpDownloadWorker`: Download one file in parallel byte ranges
+ * - `ParallelHttpUploadWorker`: Upload several files at once
  *
  * **Usage (compose with core built-ins and/or your own factory):**
  * ```kotlin
@@ -41,6 +45,8 @@ object HttpWorkerRegistry : WorkerFactory {
             "HttpSyncWorker" -> HttpSyncWorker()
             "HttpDownloadWorker" -> HttpDownloadWorker()
             "HttpUploadWorker" -> HttpUploadWorker()
+            "ParallelHttpDownloadWorker" -> ParallelHttpDownloadWorker()
+            "ParallelHttpUploadWorker" -> ParallelHttpUploadWorker()
             else -> null
         }
     }
@@ -51,5 +57,7 @@ object HttpWorkerRegistry : WorkerFactory {
         "dev.brewkits.kmpworkmanager.workers.builtins.HttpSyncWorker",
         "dev.brewkits.kmpworkmanager.workers.builtins.HttpDownloadWorker",
         "dev.brewkits.kmpworkmanager.workers.builtins.HttpUploadWorker",
+        "dev.brewkits.kmpworkmanager.workers.builtins.ParallelHttpDownloadWorker",
+        "dev.brewkits.kmpworkmanager.workers.builtins.ParallelHttpUploadWorker",
     )
 }
