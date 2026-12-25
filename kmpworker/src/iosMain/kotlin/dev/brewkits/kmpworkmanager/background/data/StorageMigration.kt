@@ -12,11 +12,10 @@ import platform.Foundation.NSUserDefaults
  *
  * Migration Strategy:
  * 1. Check if migration has already been performed
- * 2. Read all data from NSUserDefaults (queue, chains, metadata)
+ * 2. Read all data from NSUserDefaults (chains, metadata, queue)
  * 3. Write to file storage using IosFileStorage
- * 4. Verify integrity
- * 5. Mark migration as complete
- * 6. Keep NSUserDefaults data for rollback until explicitly cleared
+ * 4. If all could be written, mark migration as complete. The old data stays until [clearOldStorage].
+ *    Otherwise, remove what was migrated from NSUserDefaults. The next launch migrates the rest.
  */
 internal class StorageMigration(
     private val userDefaults: NSUserDefaults = NSUserDefaults.standardUserDefaults,
@@ -62,24 +61,12 @@ internal class StorageMigration(
             var queueItemsMigrated = 0
             var chainDefinitionsMigrated = 0
             var metadataCount = 0
+            // Items that could not be written now, on a full disk for example. Damaged ones do not count.
+            val failedChains = mutableSetOf<String>()
+            val migratedKeys = mutableListOf<String>()
+            var failed = 0
 
-            // 1. Migrate chain queue
-            val queue = userDefaults.stringArrayForKey(CHAIN_QUEUE_KEY) as? List<String>
-            if (queue != null && queue.isNotEmpty()) {
-                Logger.d(LogTags.SCHEDULER, "Migrating chain queue with ${queue.size} items")
-
-                // Enqueue each chain ID
-                queue.forEach { chainId ->
-                    try {
-                        fileStorage.enqueueChain(chainId)
-                        queueItemsMigrated++
-                    } catch (e: Exception) {
-                        Logger.e(LogTags.SCHEDULER, "Failed to enqueue chain $chainId during migration", e)
-                    }
-                }
-            }
-
-            // 2. Migrate chain definitions
+            // Migrate chain definitions and metadata
             val allKeys = userDefaults.dictionaryRepresentation().keys
             allKeys.forEach { key ->
                 val keyStr = key as? String ?: return@forEach
@@ -91,13 +78,21 @@ internal class StorageMigration(
                         val jsonString = userDefaults.stringForKey(keyStr)
 
                         if (jsonString != null) {
+                            val steps = try {
+                                Json.decodeFromString<List<List<TaskRequest>>>(jsonString)
+                            } catch (e: IllegalArgumentException) {
+                                Logger.e(LogTags.SCHEDULER, "Chain $chainId is damaged and cannot be migrated", e)
+                                return@forEach
+                            }
                             try {
-                                val steps = Json.decodeFromString<List<List<TaskRequest>>>(jsonString)
                                 fileStorage.saveChainDefinition(chainId, steps)
                                 chainDefinitionsMigrated++
+                                migratedKeys += keyStr
                                 Logger.d(LogTags.SCHEDULER, "Migrated chain definition: $chainId")
                             } catch (e: Exception) {
                                 Logger.e(LogTags.SCHEDULER, "Failed to migrate chain $chainId", e)
+                                failedChains += chainId
+                                failed++
                             }
                         }
                     }
@@ -111,9 +106,11 @@ internal class StorageMigration(
                             try {
                                 fileStorage.saveTaskMetadata(taskId, metadata, periodic = false)
                                 metadataCount++
+                                migratedKeys += keyStr
                                 Logger.d(LogTags.SCHEDULER, "Migrated task metadata: $taskId")
                             } catch (e: Exception) {
                                 Logger.e(LogTags.SCHEDULER, "Failed to migrate task metadata $taskId", e)
+                                failed++
                             }
                         }
                     }
@@ -127,22 +124,48 @@ internal class StorageMigration(
                             try {
                                 fileStorage.saveTaskMetadata(taskId, metadata, periodic = true)
                                 metadataCount++
+                                migratedKeys += keyStr
                                 Logger.d(LogTags.SCHEDULER, "Migrated periodic metadata: $taskId")
                             } catch (e: Exception) {
                                 Logger.e(LogTags.SCHEDULER, "Failed to migrate periodic metadata $taskId", e)
+                                failed++
                             }
                         }
                     }
                 }
             }
 
-            // 3. Verify migration integrity
-            val queueSize = fileStorage.getQueueSize()
-            if (queue != null && queueSize != queue.size) {
-                Logger.w(LogTags.SCHEDULER, "Queue size mismatch after migration: expected ${queue.size}, got $queueSize")
+            // Last: a chain in the queue without its definition would be dropped.
+            val queue = (userDefaults.stringArrayForKey(CHAIN_QUEUE_KEY) as? List<String>).orEmpty()
+            for (chainId in queue) {
+                if (chainId in failedChains) continue
+                try {
+                    // It is there already if the app was killed during an earlier attempt.
+                    if (!fileStorage.isChainPending(chainId)) fileStorage.enqueueChain(chainId)
+                    queueItemsMigrated++
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.e(LogTags.SCHEDULER, "Failed to enqueue chain $chainId during migration", e)
+                    failedChains += chainId
+                    failed++
+                }
             }
 
-            // 4. Mark migration as complete
+            if (failed > 0) {
+                // The next launch tries these again, and only these: the others may have run by then.
+                migratedKeys.filter { it.removePrefix(CHAIN_DEFINITION_PREFIX) !in failedChains }
+                    .forEach { userDefaults.removeObjectForKey(it) }
+                userDefaults.setObject(queue.filter { it in failedChains }, forKey = CHAIN_QUEUE_KEY)
+                return MigrationResult(
+                    success = false,
+                    message = "$failed item(s) could not be written",
+                    chainsMigrated = chainDefinitionsMigrated,
+                    metadataMigrated = metadataCount
+                )
+            }
+
+            // Mark migration as complete
             userDefaults.setBool(true, forKey = MIGRATION_FLAG_KEY)
             userDefaults.synchronize()
 

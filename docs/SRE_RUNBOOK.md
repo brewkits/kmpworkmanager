@@ -79,9 +79,8 @@ a user's device, set `KmpWorkManagerConfig.customLogger`.
 
 | Log | Cause | Fix |
 |---|---|---|
-| `Low Power Mode is active` | The library does not submit requests in Low Power Mode | Schedule again when it ends, or at the next launch |
 | `not in Info.plist BGTaskSchedulerPermittedIdentifiers` | The id is missing from `Info.plist` | Add it; see [platform-setup.md](./platform-setup.md) |
-| `Failed to submit …: …` | iOS refused. The text after the colon is iOS's reason | Often: background refresh is off for the app, or too many requests are pending |
+| `Failed to submit …: …` | iOS refused. The text after the colon is iOS's reason | Often: background refresh is off for the app, or too many requests are pending. The task stays saved: the library asks again at the next launch |
 | `Migration did not complete within 5s` | Old data was still being migrated | Try again |
 
 ## Android: exact alarm refused

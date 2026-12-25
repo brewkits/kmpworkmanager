@@ -15,14 +15,14 @@ import dev.brewkits.kmpworkmanager.background.domain.TaskTrigger
 import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
 import dev.brewkits.kmpworkmanager.testing.FakeBackgroundTaskScheduler
-import dev.brewkits.kmpworkmanager.utils.CustomLogger
-import dev.brewkits.kmpworkmanager.utils.Logger
 import kotlinx.coroutines.test.runTest
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.NSUUID
 import kotlin.test.AfterTest
+import platform.Foundation.NSDate
+import platform.Foundation.timeIntervalSince1970
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -75,30 +75,21 @@ class V351UnlimitedRetryIosTest {
     fun taskWithItsOwnIdentifier_backsOffBetweenRetries() = runTest {
         val scheduler = NativeTaskScheduler(additionalPermittedTaskIds = setOf("t"), fileStorage = storage)
         val delays = mutableListOf<Long>()
-        val pattern = Regex("Scheduling one-time task - ID: 't', Delay: (\\d+)ms")
-        Logger.setCustomLogger(object : CustomLogger {
-            override fun log(level: Logger.Level, tag: String, message: String, throwable: Throwable?) {
-                pattern.find(message)?.let { delays += it.groupValues[1].toLong() }
-            }
-        })
-        try {
-            scheduler.enqueue("t", TaskTrigger.OneTime(), "W", TaskQoSProfile.CRITICAL_DEFERRED.constraints)
-            repeat(10) {
-                IosBackgroundTaskHandler.handleOneTimeTaskResult(
-                    taskId = "t",
-                    meta = assertNotNull(IosBackgroundTaskHandler.resolveTaskMetadata("t", storage)),
-                    result = WorkerResult.Failure("offline", shouldRetry = true),
-                    scheduler = scheduler
-                )
-            }
-        } finally {
-            Logger.setCustomLogger(null)
+        scheduler.enqueue("t", TaskTrigger.OneTime(), "W", TaskQoSProfile.CRITICAL_DEFERRED.constraints)
+        repeat(10) {
+            IosBackgroundTaskHandler.handleOneTimeTaskResult(
+                taskId = "t",
+                meta = assertNotNull(IosBackgroundTaskHandler.resolveTaskMetadata("t", storage)),
+                result = WorkerResult.Failure("offline", shouldRetry = true),
+                scheduler = scheduler
+            )
+            val next = storage.loadTaskMetadata("t", periodic = false)?.get(DynamicTaskDispatcher.META_NEXT_RETRY_EARLIEST_MS)
+            delays += assertNotNull(next).toLong() - (NSDate().timeIntervalSince1970 * 1000).toLong()
         }
 
-        assertEquals(11, delays.size, "every retry must be scheduled")
         // Jitter returns between half the delay and all of it.
-        assertTrue(delays[1] in 30_000L..60_000L, "$delays")
-        assertTrue(delays[10] in 1_800_000L..3_600_000L, "$delays")
+        assertTrue(delays[0] in 29_000L..60_000L, "$delays")
+        assertTrue(delays[9] in 1_799_000L..3_600_000L, "$delays")
     }
 
     @Test

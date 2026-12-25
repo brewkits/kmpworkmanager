@@ -15,9 +15,9 @@ This issue stems from the fundamental platform disparity between how Android and
 
 ---
 
-## 2. Current KMP WorkManager Implementation
+## 2. How It Worked Before 2.4.3
 
-Currently, the `NativeTaskScheduler` in the library's `iosMain` source set directly maps a developer's Task ID 1:1 to an iOS `BGTaskRequest`.
+The `NativeTaskScheduler` in the library's `iosMain` source set directly maps a developer's Task ID 1:1 to an iOS `BGTaskRequest`.
 * When a developer calls `schedule(id = "photo-123")`, the library attempts to submit `photo-123` directly to iOS. This shifts the burden of static ID management and the risk of task rejection entirely onto the developer.
 * The library currently offers `ExistingPolicy` options like `REPLACE` or `KEEP`, but these rely on the iOS API to cancel and recreate tasks. This exacerbates the data loss issue when developers use the static ID workaround, as the latest task will simply cancel and replace the previous ones.
 
@@ -63,12 +63,13 @@ This architecture delivers a seamless, unified Developer Experience (DX) across 
 
 ---
 
-## 5. Known Trade-off: Master Dispatcher Ignores Per-Task Constraints
+## 5. Known Trade-off: One Request for All Dynamic Tasks
 
-The master dispatcher always submits `kmp_master_dispatcher_task` as a **`BGProcessingTaskRequest`**. As of the fix below, `requiresNetworkConnectivity` is derived from the pending queue; the request *type* itself is always `BGProcessingTaskRequest`, never `BGAppRefreshTaskRequest` — see "Why not `BGAppRefreshTaskRequest`?" below for why that's deliberate, not an oversight.
+The master dispatcher always submits `kmp_master_dispatcher_task` as a **`BGProcessingTaskRequest`**. The request *type* is always `BGProcessingTaskRequest`, never `BGAppRefreshTaskRequest` — see "Why not `BGAppRefreshTaskRequest`?" below for why that's deliberate, not an oversight.
 
 * **Why unconstrained by default:** a dynamic-task queue is typically mixed (some tasks need network, some don't; some are light, some are heavy). Submitting an unconstrained `BGProcessingTaskRequest` lets non-network tasks run opportunistically even while offline — each worker still checks its own `Constraints.requiresNetwork` at execution time and fails/retries if unmet. Constraining the dispatcher itself would block the *whole* batch on the strictest pending task.
-* **What's fixed:** `NativeTaskScheduler.submitTaskRequest` and `DynamicTaskDispatcher.rescheduleMasterDispatcher` now read `IosFileStorage.getDynamicQueueConstraintSummary()` and set `requiresNetworkConnectivity = true` only when **every** pending dynamic task requires network — so a queue that's entirely network-dependent no longer wakes opportunistically while offline just to fail every task and re-queue them.
+* **What the request asks for:** it is derived from all waiting dynamic tasks. It requires a network only if **every** one of them does, and its earliest date is when the first of them is due. A delay, a window, a period, the wait after a failed attempt and the wait for a constraint all count for that date.
+* **What is checked when iOS wakes the app:** each task runs only if it is due and its constraints are met. Otherwise it stays in the queue, which does not cost it an attempt.
 * **This only affects dynamic task IDs.** A task scheduled with a **static ID declared in `Info.plist`** goes through `createBackgroundTaskRequest()` directly and correctly becomes a `BGAppRefreshTaskRequest` when `Constraints.isHeavyTask = false`.
 
 ### Why not `BGAppRefreshTaskRequest` when the queue is all-light?

@@ -59,6 +59,9 @@ import kotlin.test.assertTrue
  *   preserved list — the test names the key and says where to add it.
  * - Make the rebuild re-derive a key that is currently copied forward, and the lost set
  *   shrinks — the preserve list has a stale entry to delete.
+ *
+ * Since 3.5.2 `preserveFieldsLostByReenqueue` is gone: `TaskRun` changes the saved metadata in place, so a
+ * retry loses nothing. What this test compares still holds for `enqueue` with `REPLACE`.
  */
 class ReenqueueMetadataPreservationTest {
 

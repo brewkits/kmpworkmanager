@@ -1129,7 +1129,7 @@ Result of a task scheduling operation.
 ```kotlin
 enum class ScheduleResult {
     ACCEPTED,             // Task scheduled successfully
-    REJECTED_OS_POLICY,   // OS rejected the task (e.g. Info.plist ID missing, Low Power Mode, BGTaskScheduler error)
+    REJECTED_OS_POLICY,   // OS rejected the task (e.g. Info.plist ID missing, BGTaskScheduler error). On iOS a saved task is requested again at the next launch
     DEADLINE_ALREADY_PASSED, // Exact/Windowed trigger target time is in the past
     THROTTLED             // OS throttled the request (too many pending tasks)
 }

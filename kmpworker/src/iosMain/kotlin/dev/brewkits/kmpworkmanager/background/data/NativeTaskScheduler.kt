@@ -2,38 +2,41 @@
 
 package dev.brewkits.kmpworkmanager.background.data
 
-import dev.brewkits.kmpworkmanager.background.data.storage.ChainWake
 import dev.brewkits.kmpworkmanager.KmpWorkManagerRuntime
+import dev.brewkits.kmpworkmanager.background.data.storage.ChainWake
 import dev.brewkits.kmpworkmanager.background.domain.*
-import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
+import dev.brewkits.kmpworkmanager.utils.Logger
+import kotlin.coroutines.resume
+import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.update
 import kotlinx.cinterop.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import platform.BackgroundTasks.BGAppRefreshTaskRequest
 import platform.BackgroundTasks.BGProcessingTaskRequest
 import platform.BackgroundTasks.BGTaskRequest
 import platform.BackgroundTasks.BGTaskScheduler
 import platform.Foundation.*
-import platform.UserNotifications.UNCalendarNotificationTrigger
 import platform.UserNotifications.UNMutableNotificationContent
 import platform.UserNotifications.UNNotificationRequest
 import platform.UserNotifications.UNNotificationSound
+import platform.UserNotifications.UNTimeIntervalNotificationTrigger
 import platform.UserNotifications.UNUserNotificationCenter
 
 /**
@@ -127,7 +130,7 @@ public class NativeTaskScheduler(
          * call gives up and rejects rather than hanging forever.
          *
          * [schedulingMutex] serializes ALL `enqueue()` calls on this instance (see its KDoc),
-         * including calls to `isTaskPending()`/`getPendingMasterDispatcherInfo()`, which await
+         * including calls to `isTaskPending()`, which await
          * an OS completion handler (`getPendingTaskRequestsWithCompletionHandler`) rather than
          * returning synchronously. Every other awaited operation in this class has an explicit
          * timeout (`migrationComplete.await()` uses 5s) specifically so a hung OS callback
@@ -138,6 +141,10 @@ public class NativeTaskScheduler(
          * that triggered it.
          */
         const val SCHEDULING_TIMEOUT_MS = 10_000L
+
+        const val CANCELLATION_TIMEOUT_MS = 5_000L
+
+        const val SIMULATOR_DELAY_MS = 1_000L
 
         /**
          * True when running inside a unit-test binary (.kexe), Xcode XCTest harness, or
@@ -242,6 +249,8 @@ public class NativeTaskScheduler(
                 //    nothing is enqueued meanwhile.
                 fileStorage.restoreInterruptedChains()
                 if (!isTestMode) fileStorage.getNextChainWake()?.let { submitChainExecutor(it) }
+                fileStorage.restoreInterruptedTasks()
+                if (fileStorage.getTasksQueueSize() > 0) submitMasterDispatcher()
             } catch (e: Exception) {
                 Logger.e(LogTags.SCHEDULER, "Storage initialization error", e)
             } finally {
@@ -249,6 +258,7 @@ public class NativeTaskScheduler(
                 // Always complete signal, even if migration/maintenance fails
                 migrationComplete.complete(Unit)
             }
+            if (!isTestMode) resubmitLostTasks()
         }
 
         // Log permitted task IDs for debugging (lightweight, can stay on caller thread)
@@ -316,6 +326,8 @@ public class NativeTaskScheduler(
 
         Logger.i(LogTags.SCHEDULER, "Enqueue request - ID: '$id', Trigger: ${trigger::class.simpleName}, Policy: $policy")
 
+        awaitCancellations()
+
         // Validate task ID against Info.plist permitted identifiers
         if (!validateTaskId(id)) {
             Logger.e(LogTags.SCHEDULER, "Task ID '$id' not in Info.plist BGTaskSchedulerPermittedIdentifiers")
@@ -327,7 +339,8 @@ public class NativeTaskScheduler(
             when (trigger) {
                 is TaskTrigger.Periodic -> schedulePeriodicTask(id, trigger, workerClassName, constraints, inputJson, policy, tags)
                 is TaskTrigger.OneTime -> scheduleOneTimeTask(id, trigger, workerClassName, constraints, inputJson, policy, tags, deadlineMs)
-                is TaskTrigger.Exact -> scheduleExactAlarm(id, trigger, workerClassName, constraints, inputJson)
+                is TaskTrigger.Exact ->
+                    scheduleExactAlarm(id, trigger, workerClassName, constraints, inputJson, policy, tags, deadlineMs)
                 is TaskTrigger.Windowed -> scheduleWindowedTask(id, trigger, workerClassName, constraints, inputJson, policy, tags, deadlineMs)
                 is TaskTrigger.ContentUri -> rejectUnsupportedTrigger("ContentUri")
             }
@@ -377,6 +390,20 @@ public class NativeTaskScheduler(
         }
         
         return result
+    }
+
+    /**
+     * Asks again for tasks with their own identifier that iOS does not know about: it had started one when
+     * the app was killed, or it refused the request before.
+     */
+    private suspend fun resubmitLostTasks() {
+        val tasks = (fileStorage.listOneTimeTaskIdsDecoded() + fileStorage.listPeriodicTaskIds())
+            .filter { it in infoPlistTaskIds && !TaskRuns.isRunning(fileStorage.runKey(it)) }.toSet()
+        for (id in tasks) {
+            // Those are notifications, or run by checkAndExecuteMissedExactAlarms.
+            if (fileStorage.loadTaskMetadata(id, periodic = false)?.get("exactAlarm") == "true") continue
+            if (withTimeoutOrNull(SCHEDULING_TIMEOUT_MS) { isTaskPending(id) } == false) resubmit(id)
+        }
     }
 
     /**
@@ -433,88 +460,74 @@ public class NativeTaskScheduler(
         tags: Set<String> = emptySet()
     ): ScheduleResult {
         val intervalMs = trigger.intervalMs
+        val nowMs = TaskRun.nowMs()
+        // Read before the policy is applied, which may delete it.
+        val existing = fileStorage.loadTaskMetadata(id, periodic = true).takeIf { policy != ExistingPolicy.REPLACE }
+        if (!handleExistingPolicy(id, policy, isPeriodic = true)) return ScheduleResult.ACCEPTED
 
-        // Read anchor time BEFORE handleExistingPolicy
-        val existingMeta = fileStorage.loadTaskMetadata(id, periodic = true)
-        val nowMs = (NSDate().timeIntervalSince1970 * 1000).toLong()
-        
-        // Metadata from v2.4.0 and below lacks 'anchoredStartMs'.
-        // Treat such tasks as new schedules to establish a correct anchor and allow immediate run.
-        val hasValidAnchor = existingMeta?.get("anchoredStartMs") != null
-        var isFirstSchedule = existingMeta == null || !hasValidAnchor
-
-        // When runImmediately = false and no explicit delay is set, defer first run by one
-        // full interval. This eliminates the workaround of setting initialDelayMs = intervalMs.
-        // Only applies to the first schedule — reschedules always use drift correction.
-        val effectiveInitialDelayMs = when {
-            isFirstSchedule && !trigger.runImmediately && trigger.initialDelayMs == 0L -> intervalMs
-            else -> trigger.initialDelayMs.coerceAtLeast(0L)
+        val firstDelayMs = when {
+            trigger.initialDelayMs > 0 -> trigger.initialDelayMs
+            trigger.runImmediately -> 0L
+            else -> intervalMs
         }
-
-        Logger.i(LogTags.SCHEDULER, "Scheduling periodic task - ID: '$id', Interval: ${intervalMs}ms, " +
-            "EffectiveInitialDelay: ${effectiveInitialDelayMs}ms, runImmediately: ${trigger.runImmediately}")
-
-        // Anchor to the first intended run time.
-        // If REPLACE policy is used, we treat it as a fresh start and ignore any existing anchor.
-        val anchoredStartMs = if (policy == ExistingPolicy.REPLACE) {
-            (nowMs + effectiveInitialDelayMs)
-        } else {
-            existingMeta?.get("anchoredStartMs")?.toLongOrNull() ?: (nowMs + effectiveInitialDelayMs)
+        // Metadata from v2.4.0 and below has no anchor and starts over.
+        val anchorMs = existing?.get("anchoredStartMs")?.toLongOrNull()
+        val dueMs = when {
+            anchorMs == null -> nowMs + firstDelayMs
+            // The timer goes on. Also when it is over and iOS just did not wake the app yet: an app that
+            // updates its tasks at every start would otherwise put them off every time.
+            existing["intervalMs"] == "$intervalMs" && TaskRun.META_NOT_BEFORE_MS in existing ->
+                existing.getValue(TaskRun.META_NOT_BEFORE_MS).toLongOrNull() ?: nowMs
+            else -> TaskRun.nextPeriodMs(anchorMs, intervalMs, nowMs)
         }
+        Logger.i(LogTags.SCHEDULER, "Periodic task '$id', every $intervalMs ms, next in ${dueMs - nowMs} ms")
 
-        // Handle ExistingPolicy. If REPLACE, we must force isFirstSchedule = true
-        // so that the nextFireMs computation is bypassed in favor of effectiveInitialDelayMs.
-        if (!handleExistingPolicy(id, policy, isPeriodicMetadata = true)) {
-            Logger.i(LogTags.SCHEDULER, "Task '$id' already exists, KEEP policy - skipping")
-            return ScheduleResult.ACCEPTED
-        }
-        
-        if (policy == ExistingPolicy.REPLACE) {
-            isFirstSchedule = true
-        }
+        // No deadline for periodic work — see the matching note in Android's schedulePeriodicWork: a
+        // deadline on a recurring task is a delayed cancel.
+        val metadata = taskMetadata(workerClassName, constraints, inputJson, tags) + mapOf(
+            "isPeriodic" to "true",
+            "intervalMs" to "$intervalMs",
+            "anchoredStartMs" to "${anchorMs ?: dueMs}",
+            TaskRun.META_NOT_BEFORE_MS to "$dueMs"
+        )
+        fileStorage.saveTaskMetadata(id, metadata, periodic = true)
+        return submitTask(id, metadata, "periodic task '$id'")
+    }
 
-        val delayMs = if (isFirstSchedule) {
-            effectiveInitialDelayMs
-        } else {
-            // Compute drift-corrected delay for reschedules:
-            // Find the next multiple of intervalMs from the anchor that is strictly in the future.
-            val elapsedMs = nowMs - anchoredStartMs
-            val nextN = if (elapsedMs >= 0) elapsedMs / intervalMs + 1 else 1L
-            val nextFireMs = anchoredStartMs + nextN * intervalMs
-            // Clamp: min 1 min (OS stability), max intervalMs (protects against backward clock jumps
-            // that could produce a multi-year delay when nowMs < anchoredStartMs).
-            maxOf(nextFireMs - nowMs, 60_000L).coerceAtMost(intervalMs)
-        }
+    /** What every kind of task needs to run later, even in another process. */
+    private fun taskMetadata(
+        workerClassName: String,
+        constraints: Constraints,
+        inputJson: String?,
+        tags: Set<String>
+    ): Map<String, String> = buildMap {
+        put("workerClassName", workerClassName)
+        put("inputJson", inputJson ?: "")
+        put("requiresNetwork", "${constraints.requiresNetwork}")
+        put("requiresCharging", "${constraints.requiresCharging}")
+        put("isHeavyTask", "${constraints.isHeavyTask}")
+        // The keys below are only written when set. For maxRetries, absence means the platform default.
+        if (constraints.maxRetries >= 0) put(DynamicTaskDispatcher.META_MAX_RETRIES, "${constraints.maxRetries}")
+        if (tags.isNotEmpty()) put(DynamicTaskDispatcher.META_TAGS, tags.joinToString(","))
+        putStandaloneConstraintMetadata(constraints)
+    }
 
-        if (!isFirstSchedule) {
-            val driftSavedMs = (intervalMs - delayMs).coerceAtLeast(0)
-            if (driftSavedMs > 0) {
-                Logger.d(LogTags.SCHEDULER, "Drift correction for '$id': next fire in ${delayMs / 1000}s " +
-                    "(saved ${driftSavedMs / 1000}s drift vs naive now+interval)")
-            }
-        }
+    /** Asks iOS for a BGTask for a task whose [metadata] is saved, or puts it in the dynamic queue. */
+    private suspend fun submitTask(id: String, metadata: Map<String, String>, description: String): ScheduleResult {
+        val request = createBackgroundTaskRequest(id, reconstructConstraintsFromMetadata(metadata))
+        val wakeAtMs = TaskRun.wakeAtMs(metadata) ?: TaskRun.nowMs()
+        request.earliestBeginDate = NSDate.dateWithTimeIntervalSince1970(wakeAtMs / 1000.0)
+        return submitTaskRequest(request, description)
+    }
 
-        // Save metadata for re-scheduling after execution; preserve anchoredStartMs
-        val periodicMetadata = buildMap {
-            put("isPeriodic", "true")
-            put("intervalMs", "$intervalMs")
-            put("anchoredStartMs", "$anchoredStartMs")
-            put("workerClassName", workerClassName)
-            put("inputJson", inputJson ?: "")
-            put("requiresNetwork", "${constraints.requiresNetwork}")
-            put("requiresCharging", "${constraints.requiresCharging}")
-            put("isHeavyTask", "${constraints.isHeavyTask}")
-            if (tags.isNotEmpty()) put(DynamicTaskDispatcher.META_TAGS, tags.joinToString(","))
-            // No deadline for periodic work — see the matching note in Android's
-            // schedulePeriodicWork: a deadline on a recurring task is a delayed cancel.
-            putStandaloneConstraintMetadata(constraints)
-        }
-        fileStorage.saveTaskMetadata(id, periodicMetadata, periodic = true)
-
-        val request = createBackgroundTaskRequest(id, constraints)
-        request.earliestBeginDate = NSDate().dateByAddingTimeInterval(delayMs / 1000.0)
-
-        return submitTaskRequest(request, "periodic task '$id'")
+    /**
+     * Asks iOS again for a task that is not finished. The metadata says when and with what constraints.
+     * Does nothing if the task was cancelled meanwhile.
+     */
+    internal suspend fun resubmit(id: String) = schedulingMutex.withLock {
+        val metadata = IosBackgroundTaskHandler.resolveTaskMetadata(id, fileStorage)?.rawMeta ?: return@withLock
+        submitTask(id, metadata, "task '$id' again")
+        Unit
     }
 
     /**
@@ -532,46 +545,17 @@ public class NativeTaskScheduler(
     ): ScheduleResult {
         Logger.i(LogTags.SCHEDULER, "Scheduling one-time task - ID: '$id', Delay: ${trigger.initialDelayMs}ms")
 
-        // Handle ExistingPolicy
-        if (!handleExistingPolicy(id, policy, isPeriodicMetadata = false)) {
-            Logger.i(LogTags.SCHEDULER, "Task '$id' already exists, KEEP policy - skipping")
-            return ScheduleResult.ACCEPTED
-        }
+        if (!handleExistingPolicy(id, policy, isPeriodic = false)) return ScheduleResult.ACCEPTED
 
-        val taskMetadata = buildMap {
-            put("workerClassName", workerClassName)
-            put("inputJson", inputJson ?: "")
-            // Mirrors schedulePeriodicTask's own metadata write below. Without these three,
-            // a one-time task's isHeavyTask/requiresNetwork/requiresCharging are permanently
-            // unrecoverable from disk — getDynamicQueueConstraintSummary() undercounts them
-            // as light/unconstrained (they were simply absent from every metadata read), and
-            // worse, a dedicated-identifier task's FIRST retry (which round-trips through
-            // reconstructConstraintsFromMetadata → scheduler.enqueue → createBackgroundTaskRequest)
-            // would silently see isHeavyTask=false and downgrade a BGProcessingTaskRequest
-            // (minutes of budget) to a BGAppRefreshTaskRequest (~30s hard ceiling) for every
-            // subsequent attempt.
-            put("requiresNetwork", "${constraints.requiresNetwork}")
-            put("requiresCharging", "${constraints.requiresCharging}")
-            put("isHeavyTask", "${constraints.isHeavyTask}")
-            // Persist an explicit retry ceiling so the single-task retry loop
-            // (DynamicTaskDispatcher.handleOneTimeResult) can honor Constraints.maxRetries.
-            // Stored only when set (>= 0); absence means "use the platform default", matching
-            // Android. Keyed by the same constant the dispatcher reads back.
-            if (constraints.maxRetries >= 0) {
-                put(DynamicTaskDispatcher.META_MAX_RETRIES, "${constraints.maxRetries}")
+        val metadata = buildMap {
+            putAll(taskMetadata(workerClassName, constraints, inputJson, tags))
+            if (trigger.initialDelayMs > 0) {
+                put(TaskRun.META_NOT_BEFORE_MS, "${TaskRun.nowMs() + trigger.initialDelayMs}")
             }
-            // Only written when set, so existing metadata files stay byte-identical for
-            // callers that never use tags/deadlines (keeps upgrades a no-op on disk).
-            if (tags.isNotEmpty()) put(DynamicTaskDispatcher.META_TAGS, tags.joinToString(","))
             if (deadlineMs != null) put(DynamicTaskDispatcher.META_DEADLINE_MS, "$deadlineMs")
-            putStandaloneConstraintMetadata(constraints)
         }
-        fileStorage.saveTaskMetadata(id, taskMetadata, periodic = false)
-
-        val request = createBackgroundTaskRequest(id, constraints)
-        request.earliestBeginDate = NSDate().dateByAddingTimeInterval(trigger.initialDelayMs / 1000.0)
-
-        return submitTaskRequest(request, "one-time task '$id'")
+        fileStorage.saveTaskMetadata(id, metadata, periodic = false)
+        return submitTask(id, metadata, "one-time task '$id'")
     }
 
     /**
@@ -635,146 +619,93 @@ public class NativeTaskScheduler(
             Logger.w(
                 LogTags.SCHEDULER,
                 "⚠️ Windowed task '$id' has a tight window (~${windowMinutes}min). " +
-                    "iOS BGTaskScheduler cannot honour the 'latest' deadline — the task may run AFTER ${latestDate}. " +
+                    "iOS may not wake the app before $latestDate, and after that the task is skipped. " +
                     "If this is deadline-critical (e.g. pre-flight sync), use TaskTrigger.Exact with ExactAlarmIOSBehavior instead."
             )
         } else {
             Logger.w(
                 LogTags.SCHEDULER,
-                "⚠️ iOS BGTaskScheduler does not enforce 'latest' (${latestDate}). " +
-                    "Task may run after the window closes. Use TaskTrigger.Exact for strict deadlines."
+                "⚠️ iOS may not wake the app before the window closes ($latestDate). The task is then skipped."
             )
         }
 
-        // Handle ExistingPolicy
-        if (!handleExistingPolicy(id, policy, isPeriodicMetadata = false)) {
-            Logger.i(LogTags.SCHEDULER, "Task '$id' already exists, KEEP policy - skipping")
-            return ScheduleResult.ACCEPTED
-        }
+        if (!handleExistingPolicy(id, policy, isPeriodic = false)) return ScheduleResult.ACCEPTED
 
-        val taskMetadata = buildMap {
-            put("workerClassName", workerClassName)
-            put("inputJson", inputJson ?: "")
-            // These four mirror scheduleOneTimeTask, and their absence here was the same bug
-            // V340OneTimeTaskMetadataFieldsTest was written for — fixed there, missed on this
-            // path. A Windowed task uses a dedicated Info.plist identifier, so its retry runs
-            // through IosBackgroundTaskHandler.handleOneTimeTaskResult →
-            // reconstructConstraintsFromMetadata, which reads exactly these keys. With them
-            // absent every Windowed task's FIRST retry silently reconstructed
-            // Constraints(requiresNetwork = false, requiresCharging = false, isHeavyTask =
-            // false, maxRetries = -1) — downgrading a heavy task's re-submission from
-            // BGProcessingTaskRequest (minutes of budget) to BGAppRefreshTaskRequest (~30s
-            // hard ceiling) for every subsequent attempt, and dropping the caller's retry cap.
-            put("requiresNetwork", "${constraints.requiresNetwork}")
-            put("requiresCharging", "${constraints.requiresCharging}")
-            put("isHeavyTask", "${constraints.isHeavyTask}")
-            if (constraints.maxRetries >= 0) {
-                put(DynamicTaskDispatcher.META_MAX_RETRIES, "${constraints.maxRetries}")
-            }
+        val metadata = buildMap {
+            putAll(taskMetadata(workerClassName, constraints, inputJson, tags))
             put("windowEarliest", trigger.earliest.toString())
-            put("windowLatest", trigger.latest.toString())
-            if (tags.isNotEmpty()) put(DynamicTaskDispatcher.META_TAGS, tags.joinToString(","))
+            put(IosBackgroundTaskHandler.META_WINDOW_LATEST, trigger.latest.toString())
+            if (trigger.earliest > nowMs) put(TaskRun.META_NOT_BEFORE_MS, "${trigger.earliest}")
             // A Windowed trigger's `latest` IS a deadline and iOS cannot enforce it natively,
-            // so default to it when the caller gave no explicit deadline. This is what finally
-            // makes `latest` mean something on iOS instead of being a logged warning.
-            val effectiveDeadline = deadlineMs ?: trigger.latest
-            put(DynamicTaskDispatcher.META_DEADLINE_MS, "$effectiveDeadline")
-            putStandaloneConstraintMetadata(constraints)
+            // so default to it when the caller gave no explicit deadline.
+            put(DynamicTaskDispatcher.META_DEADLINE_MS, "${deadlineMs ?: trigger.latest}")
         }
-        fileStorage.saveTaskMetadata(id, taskMetadata, periodic = false)
-
-        val request = createBackgroundTaskRequest(id, constraints)
-        request.earliestBeginDate = earliestDate
-
-        return submitTaskRequest(request, "windowed task '$id'")
+        fileStorage.saveTaskMetadata(id, metadata, periodic = false)
+        return submitTask(id, metadata, "windowed task '$id'")
     }
 
     /**
-     * Handle ExistingPolicy - returns true if should proceed with scheduling, false if should skip.
+     * Makes way for the new schedule of a task, or returns false if the existing one is kept.
      *
-     * **Race condition note (KEEP path):**
-     * `isTaskPending()` calls `getPendingTaskRequestsWithCompletionHandler` (async) and
-     * `submitTaskRequest` follows separately — these are NOT a single atomic OS operation.
-     * In theory, another caller could submit a task between the check and the submit.
-     * In practice this window is nanoseconds wide, and iOS BGTaskScheduler semantics handle
-     * it gracefully: submitting a request for an already-pending ID silently replaces it.
-     * For KEEP, the worst case is an unintended replacement, which self-heals on the next
-     * BGTask fire. No data loss or crash results.
-     *
-     * **REPLACE path:**
-     * `cancel(id)` + subsequent `submitTaskRequest` is the closest to atomic the iOS API
-     * allows. `cancel()` removes the pending request synchronously (within the same run-loop
-     * pass), so the window between cancel and submit is negligible.
+     * Both kinds of metadata count: a one-time task and a periodic one with the same id are the same
+     * task, and the one left behind would run instead of the new one.
      */
-    private suspend fun handleExistingPolicy(id: String, policy: ExistingPolicy, isPeriodicMetadata: Boolean): Boolean {
-        val existingMetadata = fileStorage.loadTaskMetadata(id, periodic = isPeriodicMetadata)
+    private suspend fun handleExistingPolicy(id: String, policy: ExistingPolicy, isPeriodic: Boolean): Boolean {
+        val existing = fileStorage.loadTaskMetadata(id, periodic = false)
+            ?: fileStorage.loadTaskMetadata(id, periodic = true)
+            ?: return true
 
-        if (existingMetadata != null) {
-            Logger.d(LogTags.SCHEDULER, "Task '$id' metadata exists, policy: $policy")
-
-            when (policy) {
-                ExistingPolicy.KEEP -> {
-                    // This prevents issues with stale metadata after crashes.
-                    //
-                    // `isTaskPending()` queries BGTaskScheduler directly, which only ever knows
-                    // about the identifiers actually submitted to it. A dynamic (non-Info.plist)
-                    // id is NEVER submitted under its own identifier — submitTaskRequest's
-                    // dynamic-task branch only ever submits the shared Master Dispatcher
-                    // identifier (see its KDoc) — so `isTaskPending(id)` is always false for a
-                    // dynamic id, in production and in tests alike. Using it here for dynamic
-                    // ids made every repeat KEEP-policy enqueue() treat existing metadata as
-                    // stale unconditionally: metadata got deleted and the task re-enqueued onto
-                    // the dynamic queue on every call, silently behaving like REPLACE and, since
-                    // the dynamic queue has no id-dedup, duplicating the task if the first
-                    // enqueue's copy hadn't been dequeued yet. Fixes #101.
-                    //
-                    // For a dynamic id, `isTaskInDynamicQueue(id)` is the correct "is this still
-                    // waiting to run" signal instead (same signal `computeIosTaskState` already
-                    // uses for this exact id class). The narrow window after a dynamic task has
-                    // been dequeued for execution but not yet completed still falls through to
-                    // the stale-cleanup branch below, same as before this fix — there is no
-                    // live in-memory registry for standalone dynamic tasks (unlike
-                    // `ChainJobRegistry` for chains) to distinguish "genuinely still executing"
-                    // from "crashed mid-flight, orphaned metadata" in that window.
-                    val isPending = if (id in permittedTaskIds) {
-                        isTaskPending(id)
-                    } else {
-                        fileStorage.isTaskInDynamicQueue(id)
-                    }
-
-                    if (isPending) {
-                        Logger.i(LogTags.SCHEDULER, "Task '$id' is pending, keeping existing task")
-                        return false
-                    } else {
-                        Logger.w(LogTags.SCHEDULER, "Task '$id' metadata exists but not pending (stale). Cleaning up and rescheduling.")
-                        fileStorage.deleteTaskMetadata(id, periodic = isPeriodicMetadata)
-                        return true
-                    }
-                }
-                ExistingPolicy.REPLACE -> {
-                    Logger.i(LogTags.SCHEDULER, "Replacing existing task '$id'")
-                    // cancel() calls BGTaskScheduler.cancelTaskRequestWithIdentifier synchronously —
-                    // this is the idempotent pre-cancel that makes REPLACE as atomic as iOS allows.
-                    // Note: cancel() also deletes metadata; callers reading metadata for reschedule
-                    // (e.g. schedulePeriodicTask) must read metadata BEFORE calling this function.
-                    cancel(id)
-                    return true
-                }
-                ExistingPolicy.UPDATE -> {
-                    // UPDATE: update constraints/input without resetting the interval timer.
-                    // Callers (schedulePeriodicTask) have already read anchoredStartMs from metadata
-                    // BEFORE invoking this function. We cancel the pending BGTask request so the
-                    // new one (with updated earliestBeginDate) can be submitted, but we do NOT
-                    // delete the metadata — schedulePeriodicTask will overwrite it with updated
-                    // constraints while preserving the existing anchoredStartMs.
-                    Logger.i(LogTags.SCHEDULER, "UPDATE policy for task '$id': cancelling pending BGTask, preserving timer anchor")
-                    BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(id)
-                    // Do NOT call cancel(id) here — that deletes metadata, which would lose anchoredStartMs.
-                    return true
-                }
+        if (policy == ExistingPolicy.KEEP && isStillScheduled(id, existing)) {
+            Logger.i(LogTags.SCHEDULER, "Task '$id' already exists, KEEP policy - skipping")
+            return false
+        }
+        // Not stopped: a worker may schedule itself anew. But it must not touch the new schedule when it ends.
+        TaskRuns.takeOver(fileStorage.runKey(id), stop = false)
+        when (policy) {
+            ExistingPolicy.KEEP -> {
+                Logger.w(LogTags.SCHEDULER, "Task '$id' exists but nothing would run it. Scheduling it anew.")
+                deleteMetadata(id)
+            }
+            ExistingPolicy.REPLACE -> withdraw(id)
+            // The metadata that schedulePeriodicTask continues from stays until it is overwritten.
+            ExistingPolicy.UPDATE -> {
+                BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(id)
+                fileStorage.deleteTaskMetadata(id, periodic = !isPeriodic)
             }
         }
         return true
+    }
+
+    /**
+     * BGTaskScheduler knows only the identifiers from Info.plist. Other tasks are in the queue, and an
+     * exact alarm is a notification, whose metadata is deleted once the app has caught up on it.
+     */
+    private suspend fun isStillScheduled(id: String, metadata: Map<String, String>): Boolean =
+        metadata["exactAlarm"] == "true" ||
+            TaskRuns.isRunning(fileStorage.runKey(id)) ||
+            if (id in infoPlistTaskIds) isTaskPending(id) else fileStorage.isTaskPending(id)
+
+    private fun deleteMetadata(id: String) {
+        fileStorage.deleteTaskMetadata(id, periodic = false)
+        fileStorage.deleteTaskMetadata(id, periodic = true)
+    }
+
+    /** Takes a standalone task back from iOS and deletes it. Does not touch a chain with the same id. */
+    private fun withdraw(id: String) {
+        BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(id)
+        // UNUserNotificationCenter requires a valid app bundle.
+        // Without one (e.g. in test .kexe), currentNotificationCenter() crashes with
+        // NSInternalInconsistencyException: bundleProxyForCurrentProcess is nil.
+        if (NSBundle.mainBundle.bundleIdentifier != null) {
+            UNUserNotificationCenter.currentNotificationCenter()
+                .removePendingNotificationRequestsWithIdentifiers(listOf(id))
+        }
+        deleteMetadata(id)
+    }
+
+    /** After a task with its own identifier is done: takes back a request that is no longer needed. */
+    internal fun withdrawRequest(id: String) {
+        if (id in infoPlistTaskIds && !isTestMode) BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(id)
     }
 
     /**
@@ -793,47 +724,6 @@ public class NativeTaskScheduler(
 
         continuation.invokeOnCancellation {
             Logger.d(LogTags.SCHEDULER, "isTaskPending cancelled for $taskId")
-        }
-    }
-
-    /**
-     * Snapshot of the currently-pending Master Dispatcher request, or null if none is
-     * pending (or in test mode). The dispatcher is always a `BGProcessingTaskRequest`
-     * (see [submitTaskRequest]'s dynamic-task branch for why it never becomes a
-     * `BGAppRefreshTaskRequest`); [requiresNetwork] lets that branch decide whether the
-     * aggregate queue profile now needs a different `requiresNetworkConnectivity` value,
-     * not just a date change.
-     */
-    private data class PendingMasterDispatcherInfo(
-        val earliestBeginDate: NSDate?,
-        val requiresNetwork: Boolean,
-        val requiresCharging: Boolean
-    )
-
-    /**
-     * Returns a snapshot of the currently-pending Master Dispatcher request (date +
-     * requiresNetworkConnectivity + requiresExternalPower), or null if none is pending.
-     * Used to avoid pushing back the dispatcher when a later-dated dynamic task is enqueued,
-     * and to detect when the aggregate queue profile now requires a different constraint flag.
-     */
-    private suspend fun getPendingMasterDispatcherInfo(): PendingMasterDispatcherInfo? {
-        if (NSBundle.mainBundle.bundleIdentifier == null) return null
-        return suspendCancellableCoroutine { continuation ->
-            BGTaskScheduler.sharedScheduler.getPendingTaskRequestsWithCompletionHandler { requests ->
-                if (continuation.isActive) {
-                    val master = requests?.filterIsInstance<BGProcessingTaskRequest>()
-                        ?.find { it.identifier == MASTER_DISPATCHER_IDENTIFIER }
-                    val info = master?.let {
-                        PendingMasterDispatcherInfo(
-                            earliestBeginDate = it.earliestBeginDate,
-                            requiresNetwork = it.requiresNetworkConnectivity,
-                            requiresCharging = it.requiresExternalPower
-                        )
-                    }
-                    continuation.resume(info)
-                }
-            }
-            continuation.invokeOnCancellation { }
         }
     }
 
@@ -873,71 +763,14 @@ public class NativeTaskScheduler(
         if (id != MASTER_DISPATCHER_IDENTIFIER && id != CHAIN_EXECUTOR_IDENTIFIER && id !in infoPlistTaskIds) {
             Logger.i(LogTags.SCHEDULER, "Task '$id' is dynamic (not in Info.plist). Enqueuing for Master Dispatcher.")
 
-            try {
+            return try {
                 fileStorage.enqueueTask(id)
-
-                val proposedDate = request.earliestBeginDate
-
-                // Derive the Master Dispatcher's requiresNetworkConnectivity from what's
-                // actually pending now (including the task just enqueued above), instead of
-                // always submitting unconstrained. See docs/ios-dynamic-task-scheduling.md § 5.
-                //
-                // NOTE: the dispatcher always stays a BGProcessingTaskRequest here — it does
-                // NOT switch to BGAppRefreshTaskRequest for all-light queues. That looked like
-                // the obvious next step but isn't safe with the current batch executor:
-                // BGAppRefreshTask has a hard ~30s ceiling with no extension API
-                // (docs/IOS_BGTASK_LIMITS.md § 1), while a single dequeued task may run up to
-                // SingleTaskExecutor.DEFAULT_TIMEOUT_MS (25s) — there's no safe margin left for
-                // wake latency + completion overhead, let alone a second task in the batch.
-                // Tracked as follow-up scope in issue #79.
-                val summary = fileStorage.getDynamicQueueConstraintSummary()
-                val desiredRequiresNetwork = summary.allRequireNetwork
-                // See DynamicQueueConstraintSummary.allRequireCharging: when every pending
-                // dynamic task requires charging, hold requiresExternalPower at the OS level
-                // instead of relying solely on StandaloneConstraintGuard's opt-in-gated runtime
-                // check — the OS then won't even wake the process until the device is plugged in.
-                val desiredRequiresCharging = summary.allRequireCharging
-
-                val existing = getPendingMasterDispatcherInfo()
-                val existingDate = existing?.earliestBeginDate
-                val proposedIsNotEarlier = existingDate != null && proposedDate != null &&
-                    proposedDate.timeIntervalSinceDate(existingDate) >= 0
-                val constraintsUnchanged = existing != null &&
-                    existing.requiresNetwork == desiredRequiresNetwork &&
-                    existing.requiresCharging == desiredRequiresCharging
-
-                // Only reschedule the Master Dispatcher if the proposed date is earlier than the
-                // currently-pending one, OR the aggregate queue profile now needs different
-                // constraint flags. Submitting a later date (with no flag change) would silently
-                // replace an earlier pending request, delaying tasks already waiting.
-                if (existing != null && proposedIsNotEarlier && constraintsUnchanged) {
-                    Logger.d(LogTags.SCHEDULER,
-                        "Master Dispatcher already scheduled earlier with matching constraints — keeping existing schedule for '$id'")
-                    return ScheduleResult.ACCEPTED
-                }
-
-                // When resubmitting, never regress an earlier date already pending — the same
-                // identifier replaces the old request on submit regardless of date, so pick the
-                // earlier of the two if both exist.
-                val earliestBeginDate = when {
-                    existingDate != null && proposedDate != null ->
-                        if (existingDate.timeIntervalSinceDate(proposedDate) < 0) existingDate else proposedDate
-                    existingDate != null -> existingDate
-                    else -> proposedDate
-                }
-
-                Logger.d(LogTags.SCHEDULER, "Master Dispatcher: BGProcessingTaskRequest " +
-                    "(requiresNetwork=$desiredRequiresNetwork, requiresCharging=$desiredRequiresCharging)")
-                val masterRequest = BGProcessingTaskRequest(MASTER_DISPATCHER_IDENTIFIER).apply {
-                    requiresNetworkConnectivity = desiredRequiresNetwork
-                    requiresExternalPower = desiredRequiresCharging
-                    this.earliestBeginDate = earliestBeginDate
-                }
-
-                return submitTaskRequest(masterRequest, "Master Dispatcher for task '$id'")
-            } catch (e: Exception) {
-                Logger.e(LogTags.SCHEDULER, "Failed to enqueue dynamic task '$id': ${e.message}")
-                return ScheduleResult.REJECTED_OS_POLICY
+                submitMasterDispatcher()
+            } catch (e: IllegalStateException) {
+                // The queue is full or the disk is. Nothing would ever run the task, so it must not stay.
+                Logger.e(LogTags.SCHEDULER, "Failed to enqueue dynamic task '$id'", e)
+                deleteMetadata(id)
+                ScheduleResult.REJECTED_OS_POLICY
             }
         }
 
@@ -989,29 +822,13 @@ public class NativeTaskScheduler(
 
                 backgroundScope.launch {
                     delay(delayMs)
-                    val taskId = request.identifier
-                    val meta = IosBackgroundTaskHandler.resolveTaskMetadata(taskId, fileStorage)
-                    if (meta != null) {
-                        singleTaskExecutor.executeTask(meta.workerClassName, meta.inputJson, taskId = taskId)
-                        if (meta.isPeriodic && meta.rawMeta != null) {
-                            IosBackgroundTaskHandler.reschedulePeriodicTask(
-                                taskId, meta.workerClassName, meta.inputJson, meta.rawMeta, this@NativeTaskScheduler
-                            )
-                        }
-                    }
+                    IosBackgroundTaskHandler.runSingleTask(id, this@NativeTaskScheduler, singleTaskExecutor)
                 }
                 return ScheduleResult.ACCEPTED
             } else {
                 Logger.e(LogTags.SCHEDULER, "Simulator fallback failed: singleTaskExecutor not provided to NativeTaskScheduler")
                 // Fall through to OS call which will fail with error 1, providing standard diagnostic
             }
-        }
-
-        // iOS silently discards BGTask requests while Low Power Mode is active.
-        // Surface this as REJECTED_OS_POLICY so callers can react (e.g. retry later).
-        if (NSProcessInfo.processInfo.isLowPowerModeEnabled()) {
-            Logger.w(LogTags.SCHEDULER, "Low Power Mode is active — BGTask request for $taskDescription rejected by OS policy")
-            return ScheduleResult.REJECTED_OS_POLICY
         }
 
         return memScoped {
@@ -1028,6 +845,30 @@ public class NativeTaskScheduler(
                 ScheduleResult.REJECTED_OS_POLICY
             }
         }
+    }
+
+    /**
+     * Asks iOS to run the dynamic tasks when the first of them is due. There is one request for all of
+     * them, so it is always derived from the whole queue.
+     */
+    internal suspend fun submitMasterDispatcher(): ScheduleResult {
+        val summary = fileStorage.getDynamicQueueConstraintSummary()
+        if (isTestMode) return ScheduleResult.ACCEPTED
+        if (!isSimulator) {
+            val isAccepted = IosBackgroundTaskHandler.submitMasterDispatcherRequest(summary)
+            return if (isAccepted) ScheduleResult.ACCEPTED else ScheduleResult.REJECTED_OS_POLICY
+        }
+        if (singleTaskExecutor == null) {
+            Logger.e(LogTags.SCHEDULER, "iOS Simulator has no BGTaskScheduler, and there is no executor to use instead")
+            return ScheduleResult.REJECTED_OS_POLICY
+        }
+        val delayMs = (summary.earliestBackoffFloorMs ?: 0L) - TaskRun.nowMs()
+        Logger.w(LogTags.SCHEDULER, "iOS Simulator has no BGTaskScheduler: running dynamic tasks after a delay instead")
+        backgroundScope.launch {
+            delay(delayMs.coerceAtLeast(SIMULATOR_DELAY_MS))
+            DynamicTaskDispatcher(singleTaskExecutor, fileStorage).executePendingTasks(this@NativeTaskScheduler)
+        }
+        return ScheduleResult.ACCEPTED
     }
 
     /**
@@ -1054,7 +895,10 @@ public class NativeTaskScheduler(
         trigger: TaskTrigger.Exact,
         workerClassName: String,
         constraints: Constraints,
-        inputJson: String?
+        inputJson: String?,
+        policy: ExistingPolicy,
+        tags: Set<String>,
+        deadlineMs: Long?
     ): ScheduleResult {
         val behavior = constraints.exactAlarmIOSBehavior
 
@@ -1063,9 +907,20 @@ public class NativeTaskScheduler(
             "Scheduling exact alarm - ID: '$id', Time: ${trigger.atEpochMillis}, Behavior: $behavior"
         )
 
+        if (behavior != ExactAlarmIOSBehavior.THROW_ERROR && !handleExistingPolicy(id, policy, isPeriodic = false)) {
+            return ScheduleResult.ACCEPTED
+        }
+        val metadata = buildMap {
+            putAll(taskMetadata(workerClassName, constraints, inputJson, tags))
+            put("exactAlarm", "true")
+            put("targetTime", trigger.atEpochMillis.toString())
+            if (deadlineMs != null) put(DynamicTaskDispatcher.META_DEADLINE_MS, "$deadlineMs")
+            if (trigger.atEpochMillis > TaskRun.nowMs()) put(TaskRun.META_NOT_BEFORE_MS, "${trigger.atEpochMillis}")
+        }
+
         return when (behavior) {
             ExactAlarmIOSBehavior.SHOW_NOTIFICATION -> {
-                scheduleExactNotification(id, trigger, workerClassName, inputJson)
+                scheduleExactNotification(id, trigger, workerClassName, metadata)
             }
 
             ExactAlarmIOSBehavior.ATTEMPT_BACKGROUND_RUN -> {
@@ -1073,7 +928,9 @@ public class NativeTaskScheduler(
                     LogTags.ALARM,
                     "⚠️ ATTEMPT_BACKGROUND_RUN: iOS will TRY to run around specified time, but timing is NOT guaranteed"
                 )
-                scheduleExactBackgroundTask(id, trigger, workerClassName, constraints, inputJson)
+                // Also lets checkAndExecuteMissedExactAlarms catch up on it.
+                fileStorage.saveTaskMetadata(id, metadata, periodic = false)
+                submitTask(id, metadata, "best-effort background task '$id'")
             }
 
             ExactAlarmIOSBehavior.THROW_ERROR -> {
@@ -1123,38 +980,26 @@ public class NativeTaskScheduler(
         id: String,
         trigger: TaskTrigger.Exact,
         workerClassName: String,
-        inputJson: String?
+        metadata: Map<String, String>
     ): ScheduleResult {
         Logger.i(LogTags.ALARM, "Scheduling exact notification - ID: '$id', Time: ${trigger.atEpochMillis}")
 
         // Save metadata so catch-up can execute this task if the notification is missed
-        fileStorage.saveTaskMetadata(id, mapOf(
-            "workerClassName" to workerClassName,
-            "inputJson" to (inputJson ?: ""),
-            "targetTime" to trigger.atEpochMillis.toString(),
-            "exactAlarm" to "true"
-        ), periodic = false)
+        fileStorage.saveTaskMetadata(id, metadata, periodic = false)
+        if (isTestMode) return ScheduleResult.ACCEPTED
 
         val content = UNMutableNotificationContent().apply {
-            setTitle("Scheduled Task")
-            setBody("Task '$workerClassName' is ready to run")
+            // An app can translate or replace the texts in its Localizable.strings.
+            val texts = NSBundle.mainBundle
+            val name = workerClassName.substringAfterLast('.')
+            setTitle(texts.localizedStringForKey("kmp_exact_alarm_title", "Scheduled Task", null))
+            setBody(texts.localizedStringForKey("kmp_exact_alarm_body", "Task '$name' is ready to run", null))
             setSound(UNNotificationSound.defaultSound)
         }
 
-        val unixTimestampInSeconds = trigger.atEpochMillis / 1000.0
-        val appleTimestamp = unixTimestampInSeconds - APPLE_TO_UNIX_EPOCH_OFFSET_SECONDS
-        val date = NSDate(timeIntervalSinceReferenceDate = appleTimestamp)
-
-        val dateComponents = NSCalendar.currentCalendar.components(
-            (NSCalendarUnitYear or NSCalendarUnitMonth or NSCalendarUnitDay or
-             NSCalendarUnitHour or NSCalendarUnitMinute or NSCalendarUnitSecond),
-            fromDate = date
-        )
-
-        val notifTrigger = UNCalendarNotificationTrigger.triggerWithDateMatchingComponents(
-            dateComponents,
-            repeats = false
-        )
+        // An interval, not calendar components: those would move the alarm when the user changes time zone.
+        val delaySeconds = (trigger.atEpochMillis - TaskRun.nowMs()) / 1000.0
+        val notifTrigger = UNTimeIntervalNotificationTrigger.triggerWithTimeInterval(maxOf(1.0, delaySeconds), false)
         val request = UNNotificationRequest.requestWithIdentifier(id, content, notifTrigger)
 
         UNUserNotificationCenter.currentNotificationCenter().addNotificationRequest(request) { error ->
@@ -1165,56 +1010,6 @@ public class NativeTaskScheduler(
             }
         }
         return ScheduleResult.ACCEPTED
-    }
-
-    /**
-     * Schedule background task to run around the exact time (best effort).
-     *
-     * **IMPORTANT**: iOS decides when to actually run the task. May be delayed by
-     * minutes to hours, or may not run at all.
-     *
-     */
-    private suspend fun scheduleExactBackgroundTask(
-        id: String,
-        trigger: TaskTrigger.Exact,
-        workerClassName: String,
-        constraints: Constraints,
-        inputJson: String?
-    ): ScheduleResult {
-        Logger.i(
-            LogTags.ALARM,
-            "Scheduling best-effort background task - ID: '$id', Target time: ${trigger.atEpochMillis}"
-        )
-
-        // Save metadata for task execution (also enables catch-up via checkAndExecuteMissedExactAlarms)
-        val taskMetadata = mapOf(
-            "workerClassName" to workerClassName,
-            "inputJson" to (inputJson ?: ""),
-            "targetTime" to trigger.atEpochMillis.toString(),
-            "exactAlarm" to "true"
-        )
-        fileStorage.saveTaskMetadata(id, taskMetadata, periodic = false)
-
-        // Schedule BGAppRefreshTask with earliestBeginDate = exact time
-        val request = createBackgroundTaskRequest(id, constraints)
-
-        val unixTimestampInSeconds = trigger.atEpochMillis / 1000.0
-        val appleTimestamp = unixTimestampInSeconds - APPLE_TO_UNIX_EPOCH_OFFSET_SECONDS
-        val targetDate = NSDate(timeIntervalSinceReferenceDate = appleTimestamp)
-
-        request.earliestBeginDate = targetDate
-
-        Logger.w(
-            LogTags.ALARM,
-            """
-            ⚠️ Best-effort scheduling - iOS will ATTEMPT to run around ${targetDate}
-            - Timing is NOT guaranteed (may be delayed significantly)
-            - May not run if device is in Low Power Mode
-            - May not run if app exceeded background budget
-            """.trimIndent()
-        )
-
-        return submitTaskRequest(request, "best-effort background task '$id'")
     }
 
     /**
@@ -1299,39 +1094,38 @@ public class NativeTaskScheduler(
         // Moving to backgroundScope.launch eliminates the main-thread block while keeping
         // all file operations off the caller's thread.
         backgroundScope.launch {
-            val nowMs = NSDate().timeIntervalSince1970 * 1000.0
-
-            val taskIds = fileStorage.listTaskIds()
-            Logger.d(LogTags.ALARM, "Catch-up scan: streaming metadata entries for missed exact alarms")
-
             var scanned = 0
-            taskIds.forEach { taskId ->
+            fileStorage.listOneTimeTaskIdsDecoded().forEach { taskId ->
                 scanned++
-                val metadata = fileStorage.loadTaskMetadata(taskId, periodic = false) ?: return@forEach
-                if (metadata["exactAlarm"] != "true") return@forEach
-
-                val targetTimeMs = metadata["targetTime"]?.toDoubleOrNull() ?: return@forEach
-                if (nowMs < targetTimeMs) return@forEach  // not yet due
-
-                val workerClassName = metadata["workerClassName"] ?: return@forEach
-                val inputJson = metadata["inputJson"]?.takeIf { it.isNotEmpty() }
-
-                val overdueSeconds = ((nowMs - targetTimeMs) / 1000.0).toLong()
-                Logger.i(LogTags.ALARM, "🔄 Catch-up: executing missed exact alarm '$taskId' " +
-                    "(worker=$workerClassName, overdue=${overdueSeconds}s)")
-
-                try {
-                    execute(workerClassName, inputJson)
-                    // Clean up after successful execution
-                    fileStorage.deleteTaskMetadata(taskId, periodic = false)
-                    cancel(taskId)  // Remove pending notification if not yet shown
-                    Logger.i(LogTags.ALARM, "✅ Catch-up complete for '$taskId'")
-                } catch (e: Exception) {
-                    Logger.e(LogTags.ALARM, "❌ Catch-up failed for '$taskId'", e)
-                    // Leave metadata intact so the next foreground attempt can retry
-                }
+                catchUp(taskId, execute)
             }
             if (scanned > 0) Logger.d(LogTags.ALARM, "Catch-up scan complete: $scanned entries checked")
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // [execute] is the app's code. The other alarms still have to run.
+    private suspend fun catchUp(id: String, execute: (workerClassName: String, inputJson: String?) -> Unit) {
+        val metadata = fileStorage.loadTaskMetadata(id, periodic = false) ?: return
+        if (metadata["exactAlarm"] != "true") return
+        val workerClassName = metadata["workerClassName"] ?: return
+        val now = TaskRun.nowMs()
+        val overdueMs = now - (metadata["targetTime"]?.toLongOrNull() ?: return)
+        if (overdueMs < 0 || TaskRuns.isRunning(fileStorage.runKey(id))) return
+
+        val deadline = TaskRun.deadlineMs(metadata)
+        if (deadline != null && now > deadline) {
+            Logger.w(LogTags.ALARM, "Missed exact alarm '$id' is past its deadline and will not run")
+            withdraw(id)
+            TaskEventManager.emit(TaskCompletionEvent(workerClassName, false, "Deadline exceeded — task skipped"))
+            return
+        }
+        Logger.i(LogTags.ALARM, "Catch-up: executing missed exact alarm '$id' ($workerClassName), $overdueMs ms late")
+        try {
+            execute(workerClassName, metadata["inputJson"]?.takeIf { it.isNotEmpty() })
+            // Unless it was scheduled anew meanwhile.
+            if (fileStorage.loadTaskMetadata(id, periodic = false) == metadata) withdraw(id)
+        } catch (e: Exception) {
+            Logger.e(LogTags.ALARM, "❌ Catch-up failed for '$id', trying again at the next call", e)
         }
     }
 
@@ -1366,6 +1160,8 @@ public class NativeTaskScheduler(
             Logger.e(LogTags.CHAIN, "Migration did not complete within 5s — rejecting enqueueChain")
             throw IllegalStateException("KmpWorkManager: storage migration timed out after 5s. Chain not enqueued.")
         }
+
+        awaitCancellations()
 
         // HARD REQUIREMENT: Ensure the generic chain executor task ID is declared in Info.plist.
         // If missing, iOS rejects the BGProcessingTaskRequest without error at the call site.
@@ -1471,20 +1267,44 @@ public class NativeTaskScheduler(
     override fun cancel(id: String) {
         Logger.i(LogTags.SCHEDULER, "Cancelling task/notification with ID '$id'")
 
-        BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(id)
-        // UNUserNotificationCenter requires a valid app bundle.
-        // Without one (e.g. in test .kexe), currentNotificationCenter() crashes with
-        // NSInternalInconsistencyException: bundleProxyForCurrentProcess is nil.
-        if (NSBundle.mainBundle.bundleIdentifier != null) {
-            UNUserNotificationCenter.currentNotificationCenter()
-                .removePendingNotificationRequestsWithIdentifiers(listOf(id))
+        cancelTask(id)
+        cancelChain(id)
+    }
+
+    private fun cancelTask(id: String) {
+        TaskRuns.takeOver(fileStorage.runKey(id), stop = true)
+        withdraw(id)
+    }
+
+    /**
+     * Deletes the chain at once, so that it is gone even if the app ends now. Stopping it takes a moment,
+     * which is waited for before anything new is enqueued.
+     */
+    private fun cancelChain(id: String) {
+        if (fileStorage.chainExists(id)) {
+            // For an executor that is about to load the chain.
+            fileStorage.markChainAsDeleted(id)
+            fileStorage.deleteChainDefinition(id)
         }
+        inBackground {
+            ChainJobRegistry.cancel(id)
+            fileStorage.deleteChainProgress(id)
+        }
+    }
 
-        // Clean up metadata from file storage
-        fileStorage.deleteTaskMetadata(id, periodic = false)
-        fileStorage.deleteTaskMetadata(id, periodic = true)
+    private val cancellations = atomic(emptySet<Job>())
 
-        Logger.d(LogTags.SCHEDULER, "Cancelled task '$id' and cleaned up metadata")
+    private fun inBackground(block: suspend () -> Unit) {
+        val job = backgroundScope.launch(start = CoroutineStart.LAZY) { block() }
+        cancellations.update { it + job }
+        job.invokeOnCompletion { cancellations.update { it - job } }
+        job.start()
+    }
+
+    /** What was cancelled before must not take what is enqueued after it along. */
+    private suspend fun awaitCancellations() {
+        val isDone = withTimeoutOrNull(CANCELLATION_TIMEOUT_MS) { cancellations.value.toList().joinAll() } != null
+        if (!isDone) Logger.w(LogTags.SCHEDULER, "A cancelled worker does not stop, not waiting any longer")
     }
 
     /**
@@ -1496,7 +1316,7 @@ public class NativeTaskScheduler(
      */
     override fun cancelByTag(tag: String) {
         Logger.i(LogTags.SCHEDULER, "Cancelling tasks and chains by tag '$tag'")
-        backgroundScope.launch {
+        inBackground {
             cancelMatching(tag = tag, workerClassName = null, reason = "tag='$tag'")
         }
     }
@@ -1521,10 +1341,7 @@ public class NativeTaskScheduler(
             cancelChainById(chainId, reason)
         }
         for ((taskId, isPeriodic) in taskIds) {
-            // Withdraw the pending BGTask request, then drop the metadata the dispatcher
-            // would otherwise resolve on its next wake-up.
-            BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(taskId)
-            fileStorage.deleteTaskMetadata(taskId, periodic = isPeriodic)
+            cancelTask(taskId)
             Logger.d(
                 LogTags.SCHEDULER,
                 "Cancelled standalone ${if (isPeriodic) "periodic" else "one-time"} task $taskId ($reason)"
@@ -1562,7 +1379,7 @@ public class NativeTaskScheduler(
      */
     override fun cancelByWorkerClass(workerClassName: String) {
         Logger.i(LogTags.SCHEDULER, "Cancelling chains by worker class '$workerClassName'")
-        backgroundScope.launch {
+        inBackground {
             cancelMatching(
                 tag = null,
                 workerClassName = workerClassName,
@@ -1574,16 +1391,14 @@ public class NativeTaskScheduler(
     override fun cancelAll() {
         Logger.w(LogTags.SCHEDULER, "Cancelling ALL tasks and notifications")
 
-        BGTaskScheduler.sharedScheduler.cancelAllTaskRequests()
-        // UNUserNotificationCenter requires a valid app bundle (see cancel() above)
-        if (NSBundle.mainBundle.bundleIdentifier != null) {
-            UNUserNotificationCenter.currentNotificationCenter().removeAllPendingNotificationRequests()
-        }
-
-        // Cleanup file storage (garbage collection)
-        fileStorage.cleanupStaleMetadata(olderThanDays = 0) // Clean all metadata immediately
-
-        Logger.d(LogTags.SCHEDULER, "Cancelled all tasks and cleaned up metadata")
+        // One by one: the app may have BGTasks and notifications of its own.
+        val tasks = (fileStorage.listOneTimeTaskIdsDecoded() + fileStorage.listPeriodicTaskIds()).toSet()
+        val chains = fileStorage.listChainDefinitionIds().toList()
+        tasks.forEach { cancelTask(it) }
+        chains.forEach { cancelChain(it) }
+        listOf(MASTER_DISPATCHER_IDENTIFIER, CHAIN_EXECUTOR_IDENTIFIER)
+            .forEach { BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(it) }
+        Logger.d(LogTags.SCHEDULER, "Cancelled ${tasks.size} task(s) and ${chains.size} chain(s)")
     }
 
     /**
@@ -1628,7 +1443,7 @@ public class NativeTaskScheduler(
             val state = computeIosTaskState(
                 id = id,
                 fileStorage = fileStorage,
-                permittedTaskIds = permittedTaskIds,
+                permittedTaskIds = infoPlistTaskIds,
                 isChainActive = { ChainJobRegistry.isActive(it) },
                 isTaskPending = { isTaskPending(it) },
                 executionHistory = { KmpWorkManagerRuntime.executionHistoryStore?.getRecords() ?: emptyList() }
@@ -1647,7 +1462,7 @@ public class NativeTaskScheduler(
         states: Set<TaskState.Kind>
     ): List<dev.brewkits.kmpworkmanager.background.domain.QueriedTask> = queryIosTasks(
         fileStorage = fileStorage,
-        permittedTaskIds = permittedTaskIds,
+        permittedTaskIds = infoPlistTaskIds,
         tags = tags,
         workerClassNames = workerClassNames,
         states = states,

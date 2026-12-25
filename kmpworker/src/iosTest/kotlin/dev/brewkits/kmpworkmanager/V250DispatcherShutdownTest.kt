@@ -113,7 +113,8 @@ class V250DispatcherShutdownTest {
             dispatcher.requestShutdownSync()
 
             // Bound the join — if this hangs, the cancel didn't propagate (regression).
-            withTimeout(5_000) { batchJob.join() }
+            // In real time: the task goes back to the queue on disk first, which virtual time does not wait for.
+            withContext(Dispatchers.Default) { withTimeout(5_000) { batchJob.join() } }
 
             assertEquals(
                 1, workerCancelled.value,

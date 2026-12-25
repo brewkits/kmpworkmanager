@@ -431,6 +431,17 @@ constructor(
 
     internal suspend fun putBackChain(chainId: String) = chainQueue.putBackChain(chainId)
 
+    internal suspend fun takeTask(): String? = chainQueue.takeTask()
+
+    internal suspend fun finishTask(id: String) = chainQueue.finishTask(id)
+
+    internal suspend fun isTaskPending(id: String): Boolean = chainQueue.isTaskPending(id)
+
+    internal suspend fun restoreInterruptedTasks() = chainQueue.restoreInterruptedTasks()
+
+    /** Identifies a task across all instances that use the same directory. */
+    internal fun runKey(taskId: String): String = "${baseDir.path} $taskId"
+
     internal suspend fun putBackTask(id: String) = chainQueue.putBackTask(id)
 
     /** Dequeue the next dynamic task ID, or null when that queue is empty. */
@@ -703,6 +714,9 @@ constructor(
     /** Delete task metadata. */
     fun deleteTaskMetadata(id: String, periodic: Boolean) =
         taskMetadataStore.deleteTaskMetadata(id, periodic)
+
+    /** True if the task is there but iOS does not let the app read it now. */
+    internal fun isTaskMetadataUnreadable(id: String): Boolean = taskMetadataStore.isUnreadable(id)
 
     /**
      * Finds standalone (non-chain) task IDs whose stored metadata matches [workerClassName]

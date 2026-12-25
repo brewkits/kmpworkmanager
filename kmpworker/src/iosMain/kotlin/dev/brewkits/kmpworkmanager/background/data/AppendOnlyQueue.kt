@@ -62,7 +62,9 @@ internal class AppendOnlyQueue(
     private val baseDirectoryURL: NSURL,
     private val compactionScope: CoroutineScope = CoroutineScope(SupervisorJob() + IosDispatchers.IO),
     private val isTestMode: Boolean = false,
-    private val minFreeDiskSpaceBytes: Long = 50_000_000L
+    private val minFreeDiskSpaceBytes: Long = 50_000_000L,
+    /** An item that is already waiting is not added a second time. */
+    private val isUnique: Boolean = false
 ) {
     private val directory = baseDirectoryURL.path ?: error("Queue directory has no path")
     private val queueURL = NSURL.fileURLWithPath("$directory/queue.jsonl")
@@ -162,6 +164,7 @@ internal class AppendOnlyQueue(
     private fun add(item: String) {
         // Not the queue this head belongs to: the file was removed or replaced by something unreadable.
         if (file.count == 0) writeHead(0)
+        if (isUnique && item in file.readFrom(head())) return
         file.append(item)
     }
 

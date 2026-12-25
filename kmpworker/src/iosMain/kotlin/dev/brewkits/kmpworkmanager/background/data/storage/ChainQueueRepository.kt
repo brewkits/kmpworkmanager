@@ -6,6 +6,7 @@ import dev.brewkits.kmpworkmanager.background.data.AppendOnlyQueue
 import dev.brewkits.kmpworkmanager.background.data.ChainTransaction
 import dev.brewkits.kmpworkmanager.background.data.DynamicQueueConstraintSummary
 import dev.brewkits.kmpworkmanager.background.data.DynamicTaskDispatcher
+import dev.brewkits.kmpworkmanager.background.data.TaskRun
 import dev.brewkits.kmpworkmanager.background.domain.TaskPriority
 import dev.brewkits.kmpworkmanager.background.domain.TaskRequest
 import dev.brewkits.kmpworkmanager.utils.LogTags
@@ -107,7 +108,9 @@ internal class ChainQueueRepository(
         AppendOnlyQueue(
             baseDirectoryURL = dir,
             compactionScope = backgroundScope,
-            isTestMode = isTestMode
+            isTestMode = isTestMode,
+            // One task has one metadata file. A second entry would run a periodic task twice.
+            isUnique = true
         )
     }
 
@@ -250,7 +253,7 @@ internal class ChainQueueRepository(
     /** Returns a chain that was taken with [takeChain]. Not subject to the limits for new ones. */
     suspend fun putBackChain(chainId: String) = queue.putBack(chainId)
 
-    /** Returns a task that was taken with [dequeueTask]. Not subject to the limits for new ones. */
+    /** Returns a task that was taken with [takeTask]. Not subject to the limits for new ones. */
     suspend fun putBackTask(id: String) = tasksQueue.putBack(id)
 
     /** The first chain in the queue, now taken out of it, or `null` if there is none. */
@@ -277,6 +280,21 @@ internal class ChainQueueRepository(
 
     /** The first task in the tasks queue, now taken out of it, or `null` if there is none. */
     suspend fun dequeueTask(): String? = tasksQueue.dequeue().also { Logger.v(LogTags.SCHEDULER, "Dequeued task: $it") }
+
+    /** Like [dequeueTask], for the dispatcher: if the app is killed, [restoreInterruptedTasks] puts it back. */
+    suspend fun takeTask(): String? = tasksQueue.take()
+
+    /** The run of a task from [takeTask] is over. */
+    suspend fun finishTask(id: String) = tasksQueue.finish(id)
+
+    /** Whether the task is waiting in the queue or running in this process. */
+    suspend fun isTaskPending(id: String): Boolean = tasksQueue.isPending(id)
+
+    /** Puts tasks that were running when the app was killed back at the front of the queue. */
+    suspend fun restoreInterruptedTasks() {
+        val restored = tasksQueue.restoreTaken()
+        if (restored.isNotEmpty()) Logger.w(LogTags.SCHEDULER, "Resuming after the app was killed: $restored")
+    }
 
     /**
      * True if [id] is currently sitting in the dynamic-task queue (dequeued only right
@@ -320,35 +338,19 @@ internal class ChainQueueRepository(
      * read per pending task.
      */
     internal suspend fun getDynamicQueueConstraintSummary(): DynamicQueueConstraintSummary {
-        val ids = tasksQueue.getAllItems()
-        var heavyCount = 0
-        var networkCount = 0
-        var chargingCount = 0
-        var minFloorMs: Long? = null
-        var everyPendingHasFloor = ids.isNotEmpty()
-        for (id in ids) {
-            // A dynamic task ID is either one-time or periodic metadata — never both.
-            val meta = metadata.loadTaskMetadata(id, periodic = false) ?: metadata.loadTaskMetadata(id, periodic = true)
-            if (meta?.get("isHeavyTask") == "true") heavyCount++
-            if (meta?.get("requiresNetwork") == "true") networkCount++
-            if (meta?.get("requiresCharging") == "true") chargingCount++
-
-            val floorMs = listOfNotNull(
-                meta?.get(DynamicTaskDispatcher.META_NEXT_RETRY_EARLIEST_MS)?.toLongOrNull(),
-                meta?.get(DynamicTaskDispatcher.META_CONSTRAINT_RECHECK_MS)?.toLongOrNull()
-            ).maxOrNull()
-            if (floorMs == null) {
-                everyPendingHasFloor = false
-            } else {
-                minFloorMs = if (minFloorMs == null) floorMs else minOf(minFloorMs, floorMs)
-            }
+        // Without metadata the task was cancelled. There is nothing to wake up for.
+        val tasks = tasksQueue.getAllItems().mapNotNull {
+            metadata.loadTaskMetadata(it, periodic = true) ?: metadata.loadTaskMetadata(it, periodic = false)
         }
+        val wakeTimes = tasks.map { TaskRun.wakeAtMs(it) }
         return DynamicQueueConstraintSummary(
-            pendingCount = ids.size,
-            heavyCount = heavyCount,
-            networkRequiredCount = networkCount,
-            chargingRequiredCount = chargingCount,
-            earliestBackoffFloorMs = if (everyPendingHasFloor) minFloorMs else null
+            pendingCount = tasks.size,
+            heavyCount = tasks.count { it["isHeavyTask"] == "true" },
+            networkRequiredCount = tasks.count {
+                it["requiresNetwork"] == "true" || it[DynamicTaskDispatcher.META_REQUIRES_UNMETERED_NETWORK] == "true"
+            },
+            chargingRequiredCount = tasks.count { it["requiresCharging"] == "true" },
+            earliestBackoffFloorMs = if (null in wakeTimes) null else wakeTimes.filterNotNull().minOrNull()
         )
     }
 

@@ -108,6 +108,12 @@ internal class TaskMetadataStore(
         }
     }
 
+    /** True if there is a file for the task that cannot be read now, before the first unlock for example. */
+    fun isUnreadable(id: String): Boolean = listOf(false, true).any { periodic ->
+        val file = (if (periodic) periodicDir() else tasksDir()).safeAppend("${id.encodeAsPathComponent()}.json")
+        loadTaskMetadata(id, periodic) == null && io.fileManager.fileExistsAtPath(file.path!!)
+    }
+
     /**
      * List all non-periodic task IDs that have saved metadata.
      * Used by the catch-up executor to find missed exact-alarm tasks.

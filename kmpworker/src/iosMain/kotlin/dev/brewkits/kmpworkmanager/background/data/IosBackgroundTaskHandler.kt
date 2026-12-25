@@ -10,18 +10,19 @@ import dev.brewkits.kmpworkmanager.background.data.storage.ChainWake
 import dev.brewkits.kmpworkmanager.background.domain.BackgroundTaskScheduler
 import dev.brewkits.kmpworkmanager.background.domain.ExistingPolicy
 import dev.brewkits.kmpworkmanager.background.domain.TaskTrigger
-import dev.brewkits.kmpworkmanager.background.domain.attemptCapFor
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
-import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
+import dev.brewkits.kmpworkmanager.utils.Logger
 import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -157,145 +158,51 @@ object IosBackgroundTaskHandler {
         val taskId = task.identifier
         Logger.i(LogTags.SCHEDULER, "handleSingleTask: '$taskId'")
 
-        val meta = resolveTaskMetadata(taskId, nativeScheduler.fileStorage) ?: run {
-            Logger.e(LogTags.SCHEDULER, "No metadata found for task '$taskId' — cannot execute")
-            task.setTaskCompletedWithSuccess(false)
-            return
-        }
-
-        // Deadline check for windowed tasks
-        val windowLatest = meta.rawMeta?.get("windowLatest")?.toDoubleOrNull()
-        if (windowLatest != null) {
-            val nowMs = NSDate().timeIntervalSince1970 * 1000.0
-            if (nowMs > windowLatest) {
-                val overdueSeconds = ((nowMs - windowLatest) / 1000.0).toInt()
-                Logger.w(
-                    LogTags.SCHEDULER,
-                    "DEADLINE_MISSED — Windowed task '$taskId' ran ${overdueSeconds}s past its 'latest' deadline. " +
-                        "Skipping worker execution to prevent stale work."
-                )
-                task.setTaskCompletedWithSuccess(false)
-                return
-            }
-        }
-
-        // Guard against calling setTaskCompletedWithSuccess twice.
-        // iOS BGTask API has undefined behavior if setTaskCompleted is called more than once.
-        // Two scenarios require this guard:
-        //   1. Job throws an exception AND expiration fires simultaneously.
-        //   2. The window between job completion and iOS acknowledging it — iOS could still
-        //      fire the expiration handler concurrently on the main thread.
-        val isCompleted = kotlin.concurrent.AtomicInt(0)
-        fun completeTask(success: Boolean) {
-            if (isCompleted.compareAndSet(expected = 0, newValue = 1)) {
-                task.setTaskCompletedWithSuccess(success)
-            }
-        }
-
-        // expirationHandler MUST be set before scope.launch to close the window where
-        // iOS expires the task before the handler is assigned (handler would be null → job
-        // would not be cancelled → task keeps running after expiration).
-        // We capture `job` via a lateinit-style holder so the handler can cancel it.
-        var job: kotlinx.coroutines.Job? = null
-
-        task.expirationHandler = {
-            Logger.w(LogTags.SCHEDULER, "Task '$taskId' expired — cancelling coroutine and marking failed")
-            job?.cancel()
-            completeTask(false)
-        }
-
-        job = scope.launch {
-            try {
-                // Constraint guard for standalone tasks with a static Info.plist identifier.
-                // requiresNetwork/requiresCharging are already covered by the BGTaskRequest's
-                // own OS-level flags for isHeavyTask requests (see NativeTaskScheduler's
-                // createBackgroundTaskRequest); requiresUnmeteredNetwork and
-                // REQUIRE_BATTERY_NOT_LOW have no OS-level equivalent, so they're re-checked
-                // here — same guard `DynamicTaskDispatcher` uses for the dynamic-queue path.
-                val violation = if (!meta.isPeriodic) {
-                    StandaloneConstraintGuard.violationReason(meta.rawMeta, networkStateProvider)
-                } else {
-                    null // periodic: warn-only, mirrors DynamicTaskDispatcher's periodic handling
-                }
-
-                val result = if (violation != null) {
-                    Logger.w(LogTags.SCHEDULER, "Task '$taskId' deferred — $violation")
-                    WorkerResult.Failure(message = violation, shouldRetry = true)
-                } else {
-                    executor.executeTask(meta.workerClassName, meta.inputJson, taskId = taskId)
-                }
-
-                if (meta.isPeriodic) {
-                    // Periodic tasks self-re-schedule unconditionally — retry semantics
-                    // apply only to one-time tasks. The next period covers the retry.
-                    reschedulePeriodicTask(
-                        taskId = taskId,
-                        workerClassName = meta.workerClassName,
-                        inputJson = meta.inputJson,
-                        rawMeta = meta.rawMeta,
-                        scheduler = scheduler
-                    )
-                } else {
-                    handleOneTimeTaskResult(
-                        taskId = taskId,
-                        meta = meta,
-                        result = result,
-                        scheduler = nativeScheduler,
-                        isConstraintDeferral = violation != null
-                    )
-                }
-
-                // BGTask completion contract: iOS expects setTaskCompleted regardless of
-                // whether we re-enqueued for retry. The retry will fire as a NEW BGTask
-                // invocation on a fresh `task` handle. Mark success/failure based on the
-                // worker's result — `Retry` is treated as failure for THIS invocation so
-                // iOS doesn't burn extra quota on the same handle.
-                val success = result is WorkerResult.Success
-                Logger.i(LogTags.SCHEDULER, "Task '$taskId' finished (result=${result::class.simpleName})")
-                completeTask(success)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                Logger.w(LogTags.SCHEDULER, "Task '$taskId' cancelled due to expiration")
-                // completeTask(false) already called by expirationHandler
-                throw e
-            } catch (e: Exception) {
-                Logger.e(LogTags.SCHEDULER, "Task '$taskId' threw exception", e)
-                completeTask(false)
-            }
+        val run = Job()
+        var isSuccess = false
+        runBatch(
+            onExpiration = { task.expirationHandler = it },
+            complete = { task.setTaskCompletedWithSuccess(it && isSuccess) },
+            reset = {},
+            stop = { run.cancel() }
+        ) {
+            isSuccess = withContext(run) { runSingleTask(taskId, nativeScheduler, executor, networkStateProvider) }
         }
     }
 
-    // Metadata key used to count retry attempts across BGTask invocations for
-    // dedicated-identifier tasks. Mirrors [DynamicTaskDispatcher.META_ATTEMPT_COUNT].
-    internal const val META_ATTEMPT_COUNT = "kmpAttemptCount"
-
-    // Hard ceiling when the worker did not specify [WorkerResult.Retry.attemptCap].
-    // Mirrors WorkManager's default backoff retry budget and [DynamicTaskDispatcher.DEFAULT_ATTEMPT_CAP].
-    internal const val DEFAULT_ATTEMPT_CAP = 5
-
     /**
-     * Handles the [WorkerResult] for a one-time task that ran with its own
-     * dedicated Info.plist BGTask identifier. Pre-fix, [handleSingleTask] only
-     * checked `result is WorkerResult.Success` — `Retry` and
-     * `Failure(shouldRetry = true)` were silently dropped, leaving iOS with no
-     * pending BGTaskRequest for that identifier and the work effectively lost.
-     *
-     * Contract (mirrors [DynamicTaskDispatcher.handleOneTimeResult] and Android's
-     * WorkManager defaults):
-     *
-     *  - `Success` → drop metadata, do not re-submit
-     *  - `Failure(shouldRetry = false)` → drop metadata (terminal failure)
-     *  - `Failure(shouldRetry = true)` → re-submit with incremented attempt counter
-     *  - `Retry(attemptCap = N)` → re-submit, abandon after `N` total attempts
-     *  - `Retry(attemptCap = null)` → re-submit, abandon after [DEFAULT_ATTEMPT_CAP]
-     *
-     * Re-submission uses `TaskTrigger.OneTime(delayMs)` with the worker's
-     * [WorkerResult.Retry.delayMs] hint (or 0 if absent). [ExistingPolicy.REPLACE]
-     * ensures we overwrite the just-completed schedule.
+     * Runs a task that has its own identifier and asks iOS for its next run, if there is one, also if this
+     * one is cancelled. Returns whether the worker succeeded.
      */
+    internal suspend fun runSingleTask(
+        taskId: String,
+        scheduler: NativeTaskScheduler,
+        executor: SingleTaskExecutor,
+        networkStateProvider: IosNetworkStateProvider = this.networkStateProvider
+    ): Boolean {
+        val run = try {
+            TaskRun(taskId, scheduler.fileStorage, executor, networkStateProvider).run()
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { scheduler.resubmit(taskId) }
+            throw e
+        }
+        withContext(NonCancellable) {
+            when (run.next) {
+                TaskRun.Next.AGAIN, TaskRun.Next.NEXT_PERIOD -> scheduler.resubmit(taskId)
+                TaskRun.Next.DONE -> scheduler.withdrawRequest(taskId)
+                TaskRun.Next.TAKEN_OVER -> Unit
+            }
+        }
+        return run.result is WorkerResult.Success
+    }
+
+    // Metadata key used to count retry attempts across BGTask invocations for
+    // dedicated-identifier tasks. The same key as [DynamicTaskDispatcher.META_ATTEMPT_COUNT].
+    internal const val META_ATTEMPT_COUNT = DynamicTaskDispatcher.META_ATTEMPT_COUNT
+
     /**
-     * `internal` (not `private`) so [V250HandleSingleTaskRetryTest] can exercise the
-     * retry branches without constructing a real iOS `BGTask` object (which is
-     * framework-private and cannot be instantiated from tests).
+     * Saves what is next for a one-time task that has run and asks iOS for it. [isConstraintDeferral]: the
+     * worker did not run, which costs no attempt.
      */
     internal suspend fun handleOneTimeTaskResult(
         taskId: String,
@@ -304,144 +211,22 @@ object IosBackgroundTaskHandler {
         scheduler: NativeTaskScheduler,
         isConstraintDeferral: Boolean = false
     ) {
-        if (isConstraintDeferral) {
-            // Deferred, not failed: an unmet constraint means the task never got a chance to
-            // run at all, so it must NOT consume retry budget or be subject to the attempt
-            // cap. Re-submit the OS-level BGTaskRequest (the one that just fired is spent —
-            // there's no local queue to fall back to like DynamicTaskDispatcher has) while
-            // preserving whatever attempt count already existed, unchanged.
-            val rawMeta = meta.rawMeta ?: emptyMap()
-            val reconstructedConstraints = reconstructConstraintsFromMetadata(rawMeta)
-            val nowMs = (NSDate().timeIntervalSince1970 * 1000).toLong()
-            val recheckDelayMs = DynamicTaskDispatcher.constraintRecheckDelayMs(rawMeta, nowMs)
-            try {
-                scheduler.enqueue(
-                    id = taskId,
-                    // Not 0: iOS would wake us straight back into the same unmet constraint.
-                    trigger = TaskTrigger.OneTime(recheckDelayMs),
-                    workerClassName = meta.workerClassName,
-                    constraints = reconstructedConstraints,
-                    inputJson = meta.inputJson,
-                    policy = ExistingPolicy.REPLACE
-                )
-                val freshMeta = scheduler.fileStorage.loadTaskMetadata(taskId, periodic = false)
-                    ?: emptyMap()
-                val mergedMeta = freshMeta.toMutableMap().apply {
-                    rawMeta[META_ATTEMPT_COUNT]?.let { put(META_ATTEMPT_COUNT, it) }
-                    preserveFieldsLostByReenqueue(rawMeta)
-                }
-                scheduler.fileStorage.saveTaskMetadata(taskId, mergedMeta, periodic = false)
-                Logger.i(LogTags.SCHEDULER, "Task '$taskId' re-submitted after constraint deferral (attempt count unchanged)")
-            } catch (e: Exception) {
-                Logger.e(LogTags.SCHEDULER, "Task '$taskId' constraint re-submit failed: ${e.message}", e)
-            }
-            return
+        val saved = meta.rawMeta.orEmpty()
+        val now = TaskRun.nowMs()
+        val next = when {
+            isConstraintDeferral -> TaskRun.deferred(saved, now)
+            else -> TaskRun.afterResult(taskId, saved, result, now)
         }
-
-        data class RetryDecision(
-            val shouldRetry: Boolean,
-            val attemptCap: Int?,
-            val delayMs: Long?,
-            val reason: String?
-        )
-        val decision = when (result) {
-            is WorkerResult.Success -> RetryDecision(false, null, null, null)
-            is WorkerResult.Failure -> RetryDecision(result.shouldRetry, null, null, result.message)
-            is WorkerResult.Retry -> RetryDecision(true, result.attemptCap, result.delayMs, result.reason)
-        }
-
-        if (!decision.shouldRetry) {
-            // Terminal — drop metadata so storage doesn't accumulate completed tasks.
+        if (next == null) {
             scheduler.fileStorage.deleteTaskMetadata(taskId, periodic = false)
-            return
-        }
-
-        val rawMeta = meta.rawMeta ?: emptyMap()
-        val currentAttempt = rawMeta[META_ATTEMPT_COUNT]?.toIntOrNull() ?: 1  // 1 = original run
-        // Same precedence as DynamicTaskDispatcher.handleOneTimeResult: Retry.attemptCap wins
-        // when the worker specifies one; otherwise Constraints.maxRetries (stamped into
-        // metadata as N, meaning N retries = N+1 total attempts, matching Android); otherwise
-        // the platform default.
-        val effectiveCap = decision.attemptCap
-            ?: rawMeta[DynamicTaskDispatcher.META_MAX_RETRIES]?.toIntOrNull()?.let(::attemptCapFor)
-            ?: DEFAULT_ATTEMPT_CAP
-        val nextAttempt = currentAttempt + 1
-
-        if (nextAttempt > effectiveCap) {
-            Logger.w(
-                LogTags.SCHEDULER,
-                "Task '$taskId' exhausted retry budget after $currentAttempt attempt(s) " +
-                    "(cap=$effectiveCap, reason=${decision.reason}). Abandoning."
-            )
-            scheduler.fileStorage.deleteTaskMetadata(taskId, periodic = false)
-            return
-        }
-
-        // Reconstruct constraints from saved metadata — see reconstructConstraintsFromMetadata
-        // KDoc for why this can't just be the 3 originally-hardcoded fields.
-        val reconstructedConstraints = reconstructConstraintsFromMetadata(rawMeta)
-        // The worker's own delay wins; otherwise the backoff the caller asked for, if any.
-        val delayMs = decision.delayMs
-            ?: DynamicTaskDispatcher.retryBackoffDelayMs(rawMeta, currentAttempt)
-            ?: 0L
-
-        try {
-            // Re-submit via scheduler.enqueue — this writes fresh metadata + submits the
-            // OS-level BGTaskRequest. The fresh metadata does NOT carry kmpAttemptCount,
-            // so we MUST save the counter again *after* enqueue to preserve it across
-            // the next BGTask invocation.
-            scheduler.enqueue(
-                id = taskId,
-                trigger = TaskTrigger.OneTime(delayMs),
-                workerClassName = meta.workerClassName,
-                constraints = reconstructedConstraints,
-                inputJson = meta.inputJson,
-                policy = ExistingPolicy.REPLACE
-            )
-
-            // Merge the attempt counter into the freshly-written metadata. Order is
-            // critical: if we saved BEFORE enqueue, scheduler.enqueue's REPLACE policy
-            // would clobber the counter; if we saved AFTER but enqueue threw, no harm
-            // done (the next attempt of this branch will start at counter+1 anyway).
-            val freshMeta = scheduler.fileStorage.loadTaskMetadata(taskId, periodic = false)
-                ?: emptyMap()
-            val mergedMeta = freshMeta.toMutableMap().apply {
-                put(META_ATTEMPT_COUNT, nextAttempt.toString())
-                preserveFieldsLostByReenqueue(rawMeta)
-            }
-            scheduler.fileStorage.saveTaskMetadata(taskId, mergedMeta, periodic = false)
-
-            Logger.i(
-                LogTags.SCHEDULER,
-                "Task '$taskId' re-submitted for attempt $nextAttempt/$effectiveCap " +
-                    "(delayMs=$delayMs, reason=${decision.reason})"
-            )
-        } catch (e: Exception) {
-            Logger.e(LogTags.SCHEDULER, "Task '$taskId' retry re-submit failed: ${e.message}", e)
+        } else {
+            scheduler.fileStorage.saveTaskMetadata(taskId, next, periodic = false)
+            scheduler.resubmit(taskId)
         }
     }
 
-    // Metadata key holding a Windowed task's deadline, checked in [handleSingleTask].
-    // Written only by NativeTaskScheduler's windowed-scheduling path — never by
-    // scheduleOneTimeTask, which is what scheduler.enqueue(trigger = TaskTrigger.OneTime(...))
-    // routes through on every retry/deferral re-submission. Without carrying it forward
-    // explicitly, a Windowed task's deadline enforcement silently vanishes after its FIRST
-    // retry — see [preserveFieldsLostByReenqueue].
+    /** Metadata key for the end of a window, after which the task does not run any more. */
     internal const val META_WINDOW_LATEST = "windowLatest"
-
-    /**
-     * Re-submitting a one-time task via `scheduler.enqueue(...)` rebuilds its metadata from
-     * scratch ([NativeTaskScheduler.scheduleOneTimeTask]'s `buildMap`), which only knows about
-     * the fields that call passes explicitly (workerClassName/inputJson/constraints) — it has
-     * no parameter for [META_WINDOW_LATEST], tags, or a deadline. Any retry/deferral re-submit
-     * that doesn't carry these forward from the task's PRE-re-submit metadata silently and
-     * permanently drops them, defeating deadline/tag features for the rest of that task's life.
-     */
-    private fun MutableMap<String, String>.preserveFieldsLostByReenqueue(original: Map<String, String>) {
-        original[META_WINDOW_LATEST]?.let { put(META_WINDOW_LATEST, it) }
-        original[DynamicTaskDispatcher.META_TAGS]?.let { put(DynamicTaskDispatcher.META_TAGS, it) }
-        original[DynamicTaskDispatcher.META_DEADLINE_MS]?.let { put(DynamicTaskDispatcher.META_DEADLINE_MS, it) }
-    }
 
     /**
      * Handles the KMP master dispatcher task received from BGTaskScheduler.
@@ -605,8 +390,9 @@ object IosBackgroundTaskHandler {
     }
 
     /**
-     * Re-schedules a periodic task after execution.
-     * Uses drift-corrected scheduling via [BackgroundTaskScheduler.enqueue].
+     * Schedules the next run of a periodic task with a scheduler other than [NativeTaskScheduler], such as
+     * the app's own wrapper around it. `UPDATE` keeps the time that [TaskRun] has saved, and in contrast to
+     * `KEEP` does not take the run that is just ending for one that is still to come.
      */
     internal suspend fun reschedulePeriodicTask(
         taskId: String,
@@ -621,7 +407,7 @@ object IosBackgroundTaskHandler {
         }
         // reconstructConstraintsFromMetadata already reads isHeavyTask/requiresNetwork/
         // requiresCharging alongside the newer unmetered/systemConstraints/backoff fields.
-        val reconstructedConstraints = reconstructConstraintsFromMetadata(rawMeta ?: emptyMap())
+        val reconstructedConstraints = reconstructConstraintsFromMetadata(rawMeta)
 
         try {
             scheduler.enqueue(
@@ -630,7 +416,8 @@ object IosBackgroundTaskHandler {
                 workerClassName = workerClassName,
                 constraints = reconstructedConstraints,
                 inputJson = inputJson,
-                policy = ExistingPolicy.KEEP
+                policy = ExistingPolicy.UPDATE,
+                tags = rawMeta[DynamicTaskDispatcher.META_TAGS]?.split(',')?.toSet().orEmpty()
             )
             Logger.i(LogTags.SCHEDULER, "Rescheduled periodic task '$taskId' (every ${intervalMs}ms)")
         } catch (e: Exception) {
@@ -657,24 +444,46 @@ object IosBackgroundTaskHandler {
         }
     }
 
+    /** Asks iOS to start the master dispatcher when the first task is due. Replaces an earlier request. */
+    internal fun submitMasterDispatcherRequest(summary: DynamicQueueConstraintSummary): Boolean = submit(
+        BGProcessingTaskRequest("kmp_master_dispatcher_task").apply {
+            earliestBeginDate = summary.earliestBackoffFloorMs
+                ?.let { NSDate.dateWithTimeIntervalSince1970(it / 1000.0) }
+            // Only if every waiting task needs it. The others must not wait for it, and each task checks its
+            // own constraints. Not a BGAppRefreshTaskRequest even if all tasks are light: that has 30 seconds
+            // for everything, and a single task may take 25.
+            requiresNetworkConnectivity = summary.allRequireNetwork
+            requiresExternalPower = summary.allRequireCharging
+        }
+    )
+
     /** Asks iOS to start the chain executor. A request that is still pending is replaced. */
     internal fun submitChainExecutorRequest(wake: ChainWake) {
+        submit(
+            BGProcessingTaskRequest("kmp_chain_executor_task").apply {
+                earliestBeginDate = NSDate().dateByAddingTimeInterval(maxOf(1.0, wake.delayMs / 1000.0))
+                requiresNetworkConnectivity = wake.requiresNetwork
+                requiresExternalPower = wake.requiresCharging
+            }
+        )
+    }
+
+    private fun submit(request: BGProcessingTaskRequest): Boolean {
         // In test environment (no app bundle), BGTaskScheduler is unavailable — skip submission.
         if (platform.Foundation.NSBundle.mainBundle.bundleIdentifier == null) {
-            Logger.d(LogTags.CHAIN, "Test mode: skipping BGTaskScheduler submission")
-            return
+            Logger.d(LogTags.SCHEDULER, "Test mode: skipping BGTaskScheduler submission")
+            return true
         }
-        memScoped {
+        return memScoped {
             val errorPtr = alloc<ObjCObjectVar<NSError?>>()
-            val request = BGProcessingTaskRequest("kmp_chain_executor_task")
-            request.earliestBeginDate = NSDate().dateByAddingTimeInterval(maxOf(1.0, wake.delayMs / 1000.0))
-            request.requiresNetworkConnectivity = wake.requiresNetwork
-            request.requiresExternalPower = wake.requiresCharging
-            if (BGTaskScheduler.sharedScheduler.submitTaskRequest(request, errorPtr.ptr)) {
-                Logger.i(LogTags.CHAIN, "Chain executor requested: $wake")
+            val isAccepted = BGTaskScheduler.sharedScheduler.submitTaskRequest(request, errorPtr.ptr)
+            if (isAccepted) {
+                Logger.i(LogTags.SCHEDULER, "Requested ${request.identifier}, not before ${request.earliestBeginDate}")
             } else {
-                Logger.e(LogTags.CHAIN, "Failed to request chain executor: ${errorPtr.value?.localizedDescription}")
+                val error = errorPtr.value?.localizedDescription
+                Logger.e(LogTags.SCHEDULER, "iOS refused the request for ${request.identifier}: $error")
             }
+            isAccepted
         }
     }
 }
