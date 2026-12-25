@@ -23,6 +23,10 @@ import kotlinx.serialization.Serializable
  * passed via `HttpRequestConfig.headers` today) so it survives process death for retries.
  * Do not use a secret that must never touch disk.
  *
+ * **Not for refresh tokens that work only once:** neither the new token nor a new refresh token in the
+ * response is handed to your app or kept for the next run. If your server replaces the refresh token at
+ * each use, do the refresh in a worker of your own.
+ *
  * @property refreshUrl The HTTP/HTTPS URL to call to obtain a new token.
  * @property refreshMethod HTTP method for the refresh call. Default `"POST"`.
  * @property refreshBody Optional raw request body sent to [refreshUrl] (e.g. a JSON

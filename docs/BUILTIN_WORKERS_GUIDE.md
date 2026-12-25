@@ -193,7 +193,6 @@ scheduler.enqueue(
 
 **Features**:
 - Automatic JSON content-type
-- Response body logging (truncated)
 
 ---
 
@@ -232,12 +231,14 @@ scheduler.enqueue(
 
 **Performance**:
 - Memory: ~3-5MB RAM (constant, regardless of file size)
-- Supports files: GB+ (streaming download)
+- Supports files: up to 50 MB (`SecurityValidator.MAX_RESPONSE_BODY_SIZE`)
 - Default timeout: 5 minutes
 
 **Features**:
 - Streaming downloads (no memory spikes)
-- Atomic file operations (writes to .tmp then renames)
+- Resumes after an interruption, if the file on the server is still the same (`Range`, `If-Range`)
+- Optional checksum, bandwidth limit, HMAC signature and token refresh
+- Atomic file operations (writes to `.partial`, then renames)
 - Auto-creates parent directories
 - Progress tracking support
 
@@ -459,7 +460,7 @@ data class HttpUploadConfig(
     val filePath: String,                     // Required: file to upload
     val fileFieldName: String,                // Required: form field name
     val fileName: String? = null,             // Optional: custom filename
-    val mimeType: String? = null,             // Optional: auto-detected if null
+    val mimeType: String? = null,             // Optional: application/octet-stream if null
     val headers: Map<String, String>? = null, // Optional headers
     val fields: Map<String, String>? = null,  // Optional form fields
     val timeoutMs: Long = 120000,             // Default: 2 minutes
@@ -524,7 +525,9 @@ constraints = Constraints(
 ```
 
 ### 3. Error Handling
-Workers return `true` on success, `false` on failure. WorkManager will retry failed workers based on backoff policy.
+Network errors and the answers 408, 425, 429 and 5xx are tried again, by the rules in `Constraints`
+(`maxRetries`, `backoffPolicy`). A download also waits as long as `Retry-After` says. Other answers,
+invalid input and missing files are final failures.
 
 ### 4. Timeouts
 Set appropriate timeouts based on operation:
@@ -534,39 +537,27 @@ Set appropriate timeouts based on operation:
 - Uploads: 2+ minutes
 
 ### 5. Progress Tracking
-For download/upload workers, provide ProgressListener:
-```kotlin
-class MyDownloadWorker(
-    progressListener: ProgressListener? = null
-) : HttpDownloadWorker(progressListener = progressListener)
-```
+The download and upload workers report progress. Collect it from `TaskProgressBus`.
 
 ---
 
 ## Limitations
 
-These are **demo/reference implementations** with some limitations:
+### All HTTP workers
+- The body of a response is not available to your app
+- Request bodies and uploads up to 10 MB, downloads up to 50 MB
+- After a redirect to another origin, only headers such as `Accept`, `Range` and `User-Agent` are
+  sent, no credentials and none of your own headers
 
-### General Limitations
-- Fire-and-forget pattern (no response processing in most workers)
-- No retry logic (handled by WorkManager)
-- No request/response interceptors
-- No advanced error handling
+### HttpDownloadWorker / ParallelHttpDownloadWorker
+- They stop when the app does. For large files on iOS, see
+  [IOS_BACKGROUND_URL_SESSION.md](IOS_BACKGROUND_URL_SESSION.md)
+- If the server sends no `ETag`, `Last-Modified` or size, a changed file cannot be recognised when a
+  download resumes. Set `expectedChecksum` then
 
-### HttpRequestWorker / HttpSyncWorker
-- Cannot process response data (can only check status code)
-- No cookie management
-- No response caching
-
-### HttpDownloadWorker
-- No resume support
-- No parallel chunk downloads
-- No background download delegation (iOS URLSession background)
-
-### HttpUploadWorker
-- Loads entire file into memory (not streaming)
-- No chunked upload
-- No resume support
+### HttpUploadWorker / ParallelHttpUploadWorker
+- No resume: a retry sends the whole file again
+- A retry of `ParallelHttpUploadWorker` sends all files again, also those that arrived
 
 ### FileCompressionWorker
 - iOS implementation is basic (recommends ZIPFoundation for production)
@@ -576,52 +567,15 @@ These are **demo/reference implementations** with some limitations:
 
 ---
 
-## Production Recommendations
+## When to write your own worker
 
-For production apps with complex requirements:
+- You need the response.
+- Files are larger than the limits above.
+- The server replaces the refresh token at each use.
+- Requests need logic that a JSON config cannot describe.
 
-### 1. Use Platform-Specific Libraries
-
-**Flutter/Dart Layer**:
-- HTTP: Use `dio`, `http` packages (better than Ktor)
-- Download: Use `flutter_downloader`
-- Upload: Use `flutter_uploader`
-- Compression: Use `archive` package
-
-**React Native Layer**:
-- HTTP: Use `axios`, `fetch` API
-- Download: Use `react-native-fs`, `rn-fetch-blob`
-- Upload: Use `react-native-upload`
-- Compression: Use `react-native-zip-archive`
-
-### 2. Implement Custom Workers
-
-For advanced features, implement custom workers:
-```kotlin
-class ProductionDownloadWorker : Worker {
-    override suspend fun doWork(input: String?): Boolean {
-        // Use platform-specific download manager
-        // Support resume, parallel chunks, background mode
-        // Process response data
-        // Advanced error handling
-    }
-}
-```
-
-### 3. When to Use Built-in Workers
-
-Use built-in workers for:
-- ✅ Simple fire-and-forget analytics
-- ✅ Basic health checks
-- ✅ Simple file operations
-- ✅ Demo/prototype apps
-- ✅ Learning/reference implementations
-
-Don't use built-in workers for:
-- ❌ Complex API integrations requiring response processing
-- ❌ Large file operations requiring resume/pause
-- ❌ Production apps with strict requirements
-- ❌ Advanced features (caching, interceptors, auth flows)
+Implement `Worker` and register it in your factory, see
+[examples.md](examples.md).
 
 ---
 
@@ -682,22 +636,19 @@ Warning: iOS ZIP compression requires ZIPFoundation library
 ## FAQ
 
 **Q: Can I process HTTP response data?**
-A: HttpRequestWorker only checks status codes. For response processing, implement a custom worker or use HttpSyncWorker which logs responses.
+A: No, the workers only check status codes. Implement a custom worker for that.
 
 **Q: Do workers support authentication flows?**
-A: Workers support custom headers (Bearer tokens, API keys). For OAuth flows, implement custom worker.
+A: They support custom headers (Bearer tokens, API keys), HMAC signatures (`hmacSigning`) and a token refresh on `401` (`tokenRefresh`).
 
 **Q: Can I resume failed downloads?**
-A: No. Built-in workers don't support resume. Use platform-specific download managers for this feature.
-
-**Q: Are workers production-ready?**
-A: They're demo/reference implementations. For production with complex requirements, use platform-specific libraries or custom workers.
+A: Yes, `HttpDownloadWorker` does it by itself. Uploads start again from the beginning.
 
 **Q: Can I use workers without network?**
 A: Only FileCompressionWorker works offline. HTTP workers require network connectivity.
 
 **Q: How do I handle worker failures?**
-A: WorkManager automatically retries failed workers based on backoff policy. Workers return `WorkerResult.Failure()` or `Retry()` on failure.
+A: See "Error Handling" above.
 
 **Q: Can I chain workers?**
 A: Yes, using the `TaskChain` API provided by `BackgroundTaskScheduler`.

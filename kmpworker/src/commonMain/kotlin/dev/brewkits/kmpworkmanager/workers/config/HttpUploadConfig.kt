@@ -6,10 +6,10 @@ import kotlinx.serialization.Serializable
  * Configuration for HttpUploadWorker.
  *
  * @property url The HTTP/HTTPS URL to upload to
- * @property filePath Absolute path to the file to upload
+ * @property filePath Absolute path to the file to upload, which may have up to 10 MB
  * @property fileFieldName Form field name for the file (default: "file")
  * @property fileName Override the uploaded filename (optional)
- * @property mimeType Override MIME type (optional, auto-detected if not provided)
+ * @property mimeType MIME type of the file (default: `application/octet-stream`)
  * @property headers Optional HTTP headers
  * @property fields Additional form fields to include
  * @property timeoutMs Upload timeout in milliseconds (default: 120000ms = 2 minutes)

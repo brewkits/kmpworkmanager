@@ -5,8 +5,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.request.request
-import io.ktor.client.statement.HttpResponse
+import io.ktor.client.request.prepareRequest
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -102,12 +101,12 @@ class TokenRefreshTest {
         val config = TokenRefreshConfig(refreshUrl = "http://169.254.169.254/latest/meta-data/")
 
         var originalRequestCallCount = 0
-        val response: HttpResponse = executeWithTokenRefresh(client, config) {
+        val status = executeWithTokenRefresh(client, config, {
             originalRequestCallCount++
-            client.request("https://api.example.com/protected") { }
-        }
+            client.prepareRequest("https://api.example.com/protected") { }
+        }) { it.status }
 
-        assertEquals(HttpStatusCode.Unauthorized, response.status, "original 401 must be returned when refresh is blocked")
+        assertEquals(HttpStatusCode.Unauthorized, status, "original 401 must be returned when refresh is blocked")
         assertEquals(0, refreshEndpointCallCount, "refreshToken() must reject the SSRF-blocked URL before any HTTP call")
         assertEquals(1, originalRequestCallCount, "no retry — refresh never produced a token")
     }

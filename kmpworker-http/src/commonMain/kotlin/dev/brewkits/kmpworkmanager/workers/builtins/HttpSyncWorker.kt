@@ -1,6 +1,9 @@
 package dev.brewkits.kmpworkmanager.workers.builtins
 
 import dev.brewkits.kmpworkmanager.workers.utils.applyRequestAuth
+import dev.brewkits.kmpworkmanager.workers.utils.discardBody
+import dev.brewkits.kmpworkmanager.workers.utils.failureOf
+import dev.brewkits.kmpworkmanager.workers.utils.isTransient
 import dev.brewkits.kmpworkmanager.workers.utils.isRefreshUrlSafe
 import dev.brewkits.kmpworkmanager.workers.utils.executeWithTokenRefresh
 import dev.brewkits.kmpworkmanager.workers.utils.HttpWorkerJson
@@ -34,9 +37,14 @@ class HttpSyncWorker(
             return WorkerResult.Failure("Input configuration is null")
         }
 
-        return try {
-            val config = HttpWorkerJson.decodeFromString<HttpSyncConfig>(input)
+        val config = try {
+            HttpWorkerJson.decodeFromString<HttpSyncConfig>(input)
+        } catch (e: IllegalArgumentException) {
+            // Will never become valid. SerializationException is one too.
+            return WorkerResult.Failure("Invalid HttpSyncConfig: ${e.message}")
+        }
 
+        return try {
             if (!SecurityValidator.validateURL(config.url)) {
                 return WorkerResult.Failure("Invalid sync URL")
             }
@@ -51,7 +59,7 @@ class HttpSyncWorker(
             // Network exceptions are transient — see HttpUploadWorker comment for full
             // rationale (v2.5 chain semantics treat shouldRetry=false as immediate-abandon).
             Logger.e("HttpSyncWorker", "Sync failed", e)
-            WorkerResult.Failure("Sync failed: ${e.message}", shouldRetry = true)
+            failureOf("Sync failed", e)
         }
     }
 
@@ -62,8 +70,8 @@ class HttpSyncWorker(
         // Serialized here rather than by ContentNegotiation so the signature covers the exact
         // text that is sent.
         val bodyText = config.requestBody?.toString()
-        val response: HttpResponse = executeWithTokenRefresh(client, config.tokenRefresh) { newToken ->
-            client.request(config.url) {
+        val status = executeWithTokenRefresh(client, config.tokenRefresh, { newToken ->
+            client.prepareRequest(config.url) {
                 method = when (config.method.uppercase()) {
                     "GET" -> HttpMethod.Get
                     "POST" -> HttpMethod.Post
@@ -85,18 +93,21 @@ class HttpSyncWorker(
                     method.value, config.url, bodyText, newToken, config.tokenRefresh, config.hmacSigning
                 )
             }
+        }) { response ->
+            response.discardBody()
+            response.status
         }
 
-        return if (response.status.isSuccess()) {
+        return if (status.isSuccess()) {
             WorkerResult.Success(
                 message = "Sync complete",
                 data = buildJsonObject {
                     put("url", SecurityValidator.sanitizedURL(config.url))
-                    put("status", response.status.value)
+                    put("status", status.value)
                 }
             )
         } else {
-            WorkerResult.Failure("HTTP ${response.status.value} error", shouldRetry = response.status.value >= 500)
+            WorkerResult.Failure("HTTP ${status.value} error", shouldRetry = status.isTransient)
         }
     }
 }

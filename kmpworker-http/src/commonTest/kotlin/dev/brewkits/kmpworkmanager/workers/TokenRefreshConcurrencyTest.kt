@@ -13,6 +13,7 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -39,13 +40,12 @@ class TokenRefreshConcurrencyTest {
 
     @Test
     fun concurrentTokenRefresh_eachCallTriggersIndependentRefresh_noSharedDedupNoCrash() = runTest {
-        var refreshCallCount = 0
+        val refreshCalls = atomic(0) // The engine answers on several threads.
         val mock = MockEngine { request ->
             when {
                 request.url.encodedPath == "/refresh" -> {
-                    refreshCallCount++
                     respond(
-                        content = """{"access_token":"token-$refreshCallCount"}""",
+                        content = """{"access_token":"token-${refreshCalls.incrementAndGet()}"}""",
                         status = HttpStatusCode.OK,
                         headers = headersOf(HttpHeaders.ContentType, "application/json")
                     )
@@ -71,6 +71,6 @@ class TokenRefreshConcurrencyTest {
         assertTrue(results.all { it is WorkerResult.Success }, "expected every concurrent call to succeed, got: $results")
         // Documents the no-dedup behavior: each of the N concurrent 401s independently
         // triggered its own refresh call — none were coalesced into a single shared refresh.
-        assertEquals(concurrentCallCount, refreshCallCount)
+        assertEquals(concurrentCallCount, refreshCalls.value)
     }
 }

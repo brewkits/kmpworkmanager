@@ -14,11 +14,14 @@ import kotlinx.serialization.Serializable
  *   resume from the byte count already on disk. This is the camera-app feature-killer:
  *   a process kill mid-download no longer restarts from byte 0. The server must honor
  *   `Range` (respond with `206 Partial Content`); if it returns `200 OK` instead, the
- *   worker treats the response as a fresh download and overwrites the partial file.
+ *   worker treats the response as a fresh download and overwrites the partial file. A partial of
+ *   another version of the file is not used, see `HttpDownloadWorker`.
  *   Set to `false` for endpoints that cannot tolerate `Range` headers.
  * @property maxBytes Optional hard cap on the downloaded size, in bytes. Defaults to
  *   `null` which uses the library default ceiling (`SecurityValidator.MAX_RESPONSE_BODY_SIZE`).
  *   Per-config caps below the library ceiling are honored; above is clamped to the ceiling.
+ *   A larger file fails, for good. For such files, use a background transfer on iOS or a worker
+ *   of your own.
  * @property expectedChecksum Optional hex-encoded checksum the downloaded file must match
  *   after the body is fully received. When present, [checksumAlgorithm] selects the digest.
  *   Mismatched files are deleted and the worker returns `Failure` — this guards against

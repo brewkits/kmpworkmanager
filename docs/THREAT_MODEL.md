@@ -51,7 +51,7 @@ out of scope: both can read and change everything the app can.
 | Info disclosure | SSRF: a URL pointing at localhost, a private range or cloud metadata | Defended, including encoded and IPv6 forms | `SecurityValidatorTest`, `SecurityValidatorPropertyTest` |
 | Info disclosure | SSRF through a redirect | HTTP workers: every hop is checked. **Background transfers: not defended** — iOS follows redirects itself, without asking the app | `SecureRedirectFollowingTest` |
 | Info disclosure | SSRF through DNS: a public name that resolves to a private address, including DNS rebinding | **Not defended.** Only the text of the URL is checked, not the address it resolves to | — |
-| Info disclosure | Credentials sent to another host by a redirect | HTTP workers: `Authorization` and `Cookie` are removed when the host changes. Other secret headers are not. Background transfers: up to iOS | `SecureRedirectFollowingTest` |
+| Info disclosure | Credentials sent to another host by a redirect | HTTP workers: at another origin, `http` instead of `https` included, only known harmless headers are sent. Background transfers: up to iOS | `SecureRedirectFollowingTest` |
 | Info disclosure | Credentials in a URL reaching logs or history | Query strings and `user:password@` are redacted | `BugFixes_v238_ReviewTest`, `V350BugFixesTest` |
 | Info disclosure | Plain-text `http://` | **Allowed by the library.** Block it with App Transport Security (iOS) or Network Security Config (Android) | — |
 | Denial of service | An endless response body | Defended for HTTP workers by size limits. Background transfers have no limit | — |

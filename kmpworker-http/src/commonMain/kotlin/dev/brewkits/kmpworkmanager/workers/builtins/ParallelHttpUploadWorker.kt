@@ -1,6 +1,9 @@
 package dev.brewkits.kmpworkmanager.workers.builtins
 
+import dev.brewkits.kmpworkmanager.workers.utils.MultipartFileBody
 import dev.brewkits.kmpworkmanager.workers.utils.applyRequestAuth
+import dev.brewkits.kmpworkmanager.workers.utils.discardBody
+import dev.brewkits.kmpworkmanager.workers.utils.isTransient
 import dev.brewkits.kmpworkmanager.workers.utils.isRefreshUrlSafe
 import dev.brewkits.kmpworkmanager.workers.utils.TokenRefresher
 import dev.brewkits.kmpworkmanager.workers.utils.HttpWorkerJson
@@ -20,15 +23,9 @@ import dev.brewkits.kmpworkmanager.workers.utils.SecurityValidator
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.headers
-import io.ktor.client.request.post
+import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
-import io.ktor.http.content.OutgoingContent
-import io.ktor.http.isSuccess
-import io.ktor.utils.io.ByteWriteChannel
-import io.ktor.utils.io.writeFully
-import io.ktor.utils.io.writeStringUtf8
+import io.ktor.http.HttpStatusCode
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -37,25 +34,23 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okio.Buffer
 import okio.FileSystem
 import okio.Path.Companion.toPath
-import okio.buffer
-import okio.use
-import kotlin.random.Random
 
 /**
  * Built-in worker that uploads multiple files concurrently — one HTTP request per file.
  *
  * Concurrency is bounded by [ParallelHttpUploadConfig.maxConcurrent]; per-file retry on
- * 5xx/network failure is bounded by [ParallelHttpUploadConfig.maxRetries] with a fixed
- * 2s backoff. 4xx responses are NOT retried (treated as caller-side errors).
+ * 5xx, 408, 425, 429 or a network failure is bounded by [ParallelHttpUploadConfig.maxRetries] with a fixed
+ * 2s backoff. Other 4xx responses are NOT retried (treated as caller-side errors).
+ *
+ * If one of the files that failed may succeed later, the scheduler runs the task again, and that run sends
+ * **all** files again. Where a second copy does harm, enqueue one task for each file.
  *
  * **Returns `Success`** when every file ends in `success = true`. Otherwise returns
  * `Failure` with the per-file outcomes encoded into the failure message; the structured
@@ -178,19 +173,21 @@ class ParallelHttpUploadWorker(
             // Per-file outcomes are encoded in the message; a caller that wants structured
             // data should listen to TaskCompletionEvent rather than parse the message.
             //
-            // shouldRetry = true: per-file uploads ran out of bounded retries (handled in
-            // the loop above), but the chain-level retry budget should still apply — a
-            // partial-failure batch usually succeeds on the next BGTask invocation once
-            // the network recovers. Pre-v2.5 chain semantics ignored shouldRetry; v2.5
-            // treats shouldRetry=false as immediate-abandon, so this must be explicit.
+            // shouldRetry: per-file uploads ran out of bounded retries (handled in the loop
+            // above), but the chain-level retry budget should still apply — a partial-failure
+            // batch usually succeeds on the next BGTask invocation once the network recovers.
             val firstError = results.firstOrNull { !it.success }?.error ?: "unknown"
             WorkerResult.Failure(
                 "Uploaded $successCount/$total files, $failedCount failed " +
                     "(first error: $firstError)",
-                shouldRetry = true
+                shouldRetry = results.any { !it.success && it.mayStillSucceed }
             )
         }
     }
+
+    /** Not after an answer that will be the same next time, and not without the file. */
+    private val ParallelUploadFileResult.mayStillSucceed: Boolean
+        get() = if (statusCode != null) HttpStatusCode.fromValue(statusCode!!).isTransient else attempts > 0
 
     /**
      * Upload one file with bounded retry. Returns a [ParallelUploadFileResult] with the
@@ -203,6 +200,7 @@ class ParallelHttpUploadWorker(
         throttle: BandwidthThrottle?,
         tokenRefresher: TokenRefresher
     ): ParallelUploadFileResult {
+        unusable(file)?.let { return ParallelUploadFileResult(file.filePath, success = false, error = it) }
         var attempt = 0
         var lastError: String? = null
         var lastStatus: Int? = null
@@ -226,8 +224,8 @@ class ParallelHttpUploadWorker(
                             bytesSent = bytes
                         )
                     }
-                    status in 400..499 -> {
-                        // 4xx — caller bug or auth, do not retry.
+                    !HttpStatusCode.fromValue(status).isTransient -> {
+                        // Caller bug or auth, do not retry.
                         return ParallelUploadFileResult(
                             filePath = file.filePath,
                             success = false,
@@ -238,7 +236,7 @@ class ParallelHttpUploadWorker(
                         )
                     }
                     else -> {
-                        // 5xx / other → retry path.
+                        // "Not now" → retry path.
                         lastError = "HTTP $status"
                     }
                 }
@@ -246,6 +244,7 @@ class ParallelHttpUploadWorker(
                 throw e
             } catch (e: Exception) {
                 lastError = "${e::class.simpleName}: ${e.message}"
+                lastStatus = null
                 Logger.w(
                     "ParallelHttpUploadWorker",
                     "Upload attempt $attempt/$maxAttempts failed for ${file.filePath}: $lastError"
@@ -268,38 +267,17 @@ class ParallelHttpUploadWorker(
         )
     }
 
-    /**
-     * Issue one multipart upload. Returns `(httpStatus, bytesSent)`. Throws on network
-     * failure (caller retries).
-     *
-     * Body is streamed from disk via `WriteChannelContent` — peak RAM stays at chunk
-     * buffer (64 KiB) regardless of file size, just like [HttpUploadWorker].
-     */
+    /** Issue one multipart upload. Returns `(httpStatus, bytesSent)`. Throws on network failure (caller retries). */
     private suspend fun uploadOne(
         config: ParallelHttpUploadConfig,
         file: ParallelUploadFile,
         throttle: BandwidthThrottle?,
         tokenRefresher: TokenRefresher
     ): Pair<Int, Long> {
-        val filePath = file.filePath.toPath()
-        val metadata = fileSystem.metadata(filePath)
-        val fileSize = metadata.size ?: throw IllegalStateException(
-            "Size unknown for ${file.filePath} — refusing to upload (cannot enforce size limit)"
-        )
-        if (fileSize > SecurityValidator.MAX_REQUEST_BODY_SIZE) {
-            throw IllegalStateException(
-                "File too large: ${SecurityValidator.formatByteSize(fileSize)} exceeds " +
-                    "limit of ${SecurityValidator.formatByteSize(SecurityValidator.MAX_REQUEST_BODY_SIZE.toLong())}"
-            )
-        }
-        val boundary = "KmpWorkManagerBoundary${Random.nextInt(1_000_000)}"
-        val fileName = file.fileName ?: filePath.name
-        val mimeType = file.mimeType ?: "application/octet-stream"
-
         var bytesSent = 0L
 
-        val response = tokenRefresher.execute { newToken ->
-            httpClient.post(config.url) {
+        val status = tokenRefresher.execute({ newToken ->
+            httpClient.preparePost(config.url) {
                 bytesSent = 0L // a retry after a token refresh sends the file again
                 timeout {
                     requestTimeoutMillis = config.timeoutMs
@@ -308,43 +286,31 @@ class ParallelHttpUploadWorker(
                 }
                 headers {
                     SecurityValidator.sanitizeHeaders(config.headers)?.forEach { (k, v) -> append(k, v) }
-                    append(HttpHeaders.ContentType, "multipart/form-data; boundary=$boundary")
                 }
                 applyRequestAuth("POST", config.url, null, newToken, config.tokenRefresh, config.hmacSigning)
-                setBody(object : OutgoingContent.WriteChannelContent() {
-                    override val contentType: ContentType =
-                        ContentType.MultiPart.FormData.withParameter("boundary", boundary)
-
-                    override suspend fun writeTo(channel: ByteWriteChannel) {
-                        config.fields?.forEach { (name, value) ->
-                            channel.writeStringUtf8("--$boundary\r\n")
-                            channel.writeStringUtf8("Content-Disposition: form-data; name=\"$name\"\r\n\r\n")
-                            channel.writeStringUtf8("$value\r\n")
-                        }
-                        channel.writeStringUtf8("--$boundary\r\n")
-                        channel.writeStringUtf8(
-                            "Content-Disposition: form-data; name=\"${file.fieldName}\"; filename=\"$fileName\"\r\n"
-                        )
-                        channel.writeStringUtf8("Content-Type: $mimeType\r\n\r\n")
-
-                        withContext(AppDispatchers.IO) {
-                            fileSystem.source(filePath).buffer().use { source ->
-                                val chunk = Buffer()
-                                while (true) {
-                                    val read = source.read(chunk, 65_536L)
-                                    if (read <= 0L) break
-                                    val bytes = chunk.readByteArray()
-                                    channel.writeFully(bytes)
-                                    bytesSent += read
-                                    throttle?.consume(bytes.size)
-                                }
-                            }
-                        }
-                        channel.writeStringUtf8("\r\n--$boundary--\r\n")
-                    }
-                })
+                setBody(
+                    MultipartFileBody(
+                        fileSystem, file.filePath.toPath(), file.fieldName, file.fileName, file.mimeType,
+                        config.fields, throttle
+                    ) { sent -> bytesSent = sent }
+                )
             }
+        }) { response ->
+            response.discardBody()
+            response.status.value
         }
-        return response.status.value to bytesSent
+        return status to bytesSent
+    }
+
+    /** Why the file cannot be sent, now or later, or `null` if it can. */
+    private fun unusable(file: ParallelUploadFile): String? {
+        val metadata = fileSystem.metadataOrNull(file.filePath.toPath())
+            ?: return "File does not exist: ${file.filePath}"
+        val fileSize = metadata.size
+            ?: return "Size unknown for ${file.filePath} — refusing to upload (cannot enforce size limit)"
+        val limit = SecurityValidator.MAX_REQUEST_BODY_SIZE.toLong()
+        if (fileSize <= limit) return null
+        return "File too large: ${SecurityValidator.formatByteSize(fileSize)} exceeds " +
+            "limit of ${SecurityValidator.formatByteSize(limit)}"
     }
 }

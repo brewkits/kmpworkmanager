@@ -10,6 +10,9 @@ import dev.brewkits.kmpworkmanager.workers.config.HttpRequestConfig
 import dev.brewkits.kmpworkmanager.workers.utils.HttpClientProvider
 import dev.brewkits.kmpworkmanager.workers.utils.SecurityValidator
 import dev.brewkits.kmpworkmanager.workers.utils.applyRequestAuth
+import dev.brewkits.kmpworkmanager.workers.utils.discardBody
+import dev.brewkits.kmpworkmanager.workers.utils.failureOf
+import dev.brewkits.kmpworkmanager.workers.utils.isTransient
 import dev.brewkits.kmpworkmanager.workers.utils.isRefreshUrlSafe
 import dev.brewkits.kmpworkmanager.workers.utils.executeWithTokenRefresh
 import io.ktor.client.*
@@ -68,8 +71,8 @@ class HttpRequestWorker(
 
     private suspend fun executeRequest(client: HttpClient, config: HttpRequestConfig): WorkerResult {
         return try {
-            val response: HttpResponse = executeWithTokenRefresh(client, config.tokenRefresh) { newToken ->
-                client.request(config.url) {
+            val status = executeWithTokenRefresh(client, config.tokenRefresh, { newToken ->
+                client.prepareRequest(config.url) {
                     method = when (config.httpMethod) {
                         WorkerHttpMethod.GET -> HttpMethod.Get
                         WorkerHttpMethod.POST -> HttpMethod.Post
@@ -105,9 +108,12 @@ class HttpRequestWorker(
                         newToken, config.tokenRefresh, config.hmacSigning
                     )
                 }
+            }) { response ->
+                response.discardBody()
+                response.status
             }
 
-            val statusCode = response.status.value
+            val statusCode = status.value
 
             if (statusCode in 200..299) {
                 Logger.i("HttpRequestWorker", "Request completed successfully with status $statusCode")
@@ -123,7 +129,7 @@ class HttpRequestWorker(
                 Logger.w("HttpRequestWorker", "Request completed with non-success status $statusCode")
                 WorkerResult.Failure(
                     message = "HTTP $statusCode error",
-                    shouldRetry = statusCode in 500..599
+                    shouldRetry = status.isTransient
                 )
             }
         } catch (e: CancellationException) {
@@ -133,7 +139,7 @@ class HttpRequestWorker(
             throw e
         } catch (e: Exception) {
             Logger.e("HttpRequestWorker", "HTTP request failed", e)
-            WorkerResult.Failure("Request failed: ${e.message}", shouldRetry = true)
+            failureOf("Request failed", e)
         }
     }
 }

@@ -96,7 +96,7 @@ class HttpDownloadWorkerBandwidthThrottleTest {
 
             assertTrue(result is WorkerResult.Success, "expected Success: $result")
             assertTrue(
-                elapsedMs < 200L,
+                elapsedMs < 2_000L, // Generous: the first request of a process also loads classes.
                 "unthrottled 200-byte download took ${elapsedMs}ms — expected near-instant, " +
                     "something is delaying it even with maxBytesPerSecond unset"
             )

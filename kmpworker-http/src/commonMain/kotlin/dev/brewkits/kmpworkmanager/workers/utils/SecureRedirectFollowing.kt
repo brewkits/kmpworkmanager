@@ -5,9 +5,15 @@ import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.plugin
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.takeFrom
+import io.ktor.client.request.setBody
 import io.ktor.client.request.url
+import io.ktor.client.utils.EmptyContent
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.URLBuilder
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.takeFrom as takeFromUrlString
 
 /**
@@ -21,9 +27,12 @@ import io.ktor.http.takeFrom as takeFromUrlString
  * against the caller-supplied initial URL — a redirect response could point at a
  * private/loopback/CGNAT address (e.g. `302 → http://169.254.169.254/latest/meta-data/`)
  * that the initial check never sees, defeating the SSRF blocklist entirely. This
- * interceptor re-validates every hop before following it, up to 10 hops, and strips
- * `Authorization`/`Cookie` on any cross-origin hop (RFC 7235 §3.1) — `takeFrom()` copies
- * every header including credentials, which must not leak to a different host.
+ * interceptor re-validates every hop before following it, up to 10 hops, and on a hop to
+ * another origin, `http` instead of `https` included, sends only headers that say nothing about
+ * the user. An API key or a signature may have any name, so there is no list of what to remove.
+ *
+ * The method changes as in browsers: `303`, and `301`/`302` after a `POST`, go on with `GET` and
+ * without the body. An upload answered with "303, see the result there" was sent twice before.
  *
  * **Why this lives in commonMain:** until this fix, both `HttpClientProvider.android.kt`
  * and `HttpClientProvider.ios.kt` carried an identical, independently-copied ~25-line
@@ -45,7 +54,7 @@ internal fun HttpClient.installSecureRedirectFollowing(): HttpClient {
         var currentRequest = request
         var call = execute(currentRequest)
         var hops = 0
-        while (call.response.status.value in 301..308 && hops++ < 10) {
+        while (call.response.status.value in redirectStatuses && hops++ < 10) {
             val locationHeader = call.response.headers[HttpHeaders.Location] ?: break
 
             // Location may be relative (RFC 7231 §7.1.2 — e.g. "/v2/resource"), which is
@@ -58,23 +67,30 @@ internal fun HttpClient.installSecureRedirectFollowing(): HttpClient {
             val location = URLBuilder(currentRequest.url).apply { takeFromUrlString(locationHeader) }.buildString()
 
             if (!SecurityValidator.validateURL(location)) {
-                throw IllegalStateException(
+                throw UnsafeRedirectException(
                     "Redirect to unsafe URL blocked: ${SecurityValidator.sanitizedURL(location)}"
                 )
             }
+            val status = call.response.status.value
             val redirectRequest = HttpRequestBuilder().apply {
                 takeFrom(currentRequest)
                 url(location)
-                // Strip credential headers on cross-origin redirects (RFC 7235 §3.1).
-                // takeFrom() copies ALL headers including Authorization and Cookie — sending
-                // these to a different host leaks credentials to an unintended server.
-                // Compared against the *previous hop's* host, not the original: a chain that
-                // has already left the origin must not regain credentials by bouncing back.
-                val previousHost = currentRequest.url.host
-                val redirectHost = URLBuilder(location).host
-                if (previousHost != redirectHost) {
-                    headers.remove(HttpHeaders.Authorization)
-                    headers.remove(HttpHeaders.Cookie)
+                if (becomesGet(status, method)) {
+                    method = HttpMethod.Get
+                    setBody(EmptyContent)
+                    headers.remove(HttpHeaders.ContentType)
+                }
+                // Compared against the *previous hop*, not the original: a chain that has already left
+                // the origin must not regain credentials by bouncing back.
+                val from = currentRequest.url.build()
+                if (!isSameOriginOrUpgrade(from, url.build())) {
+                    if (from.protocol == URLProtocol.HTTPS && url.protocol != URLProtocol.HTTPS && hasBody()) {
+                        throw UnsafeRedirectException(
+                            "Redirect would send the request body unencrypted: " +
+                                SecurityValidator.sanitizedURL(location)
+                        )
+                    }
+                    headers.names().filterNot { it.lowercase() in headersForAnyOrigin }.forEach(headers::remove)
                 }
             }
             currentRequest = redirectRequest
@@ -84,3 +100,29 @@ internal fun HttpClient.installSecureRedirectFollowing(): HttpClient {
     }
     return this
 }
+
+/** Will be the same next time, so there is no point in trying again. */
+internal class UnsafeRedirectException(message: String) : IllegalStateException(message)
+
+private val redirectStatuses = setOf(301, 302, 303, 307, 308)
+
+private fun becomesGet(status: Int, method: HttpMethod): Boolean = when (status) {
+    303 -> method != HttpMethod.Head
+    301, 302 -> method == HttpMethod.Post
+    else -> false
+}
+
+private fun HttpRequestBuilder.hasBody() = body !is EmptyContent && body !is OutgoingContent.NoContent
+
+/** From `http` to `https` on the same host is no other origin here: nothing gets less safe. */
+private fun isSameOriginOrUpgrade(from: Url, to: Url): Boolean =
+    from.host.equals(to.host, ignoreCase = true) && (
+        (from.protocol == to.protocol && from.port == to.port) ||
+            (from.protocol == URLProtocol.HTTP && to.protocol == URLProtocol.HTTPS &&
+                from.port == from.protocol.defaultPort && to.port == to.protocol.defaultPort)
+        )
+
+private val headersForAnyOrigin = setOf(
+    "accept", "accept-charset", "accept-encoding", "accept-language", "cache-control", "connection",
+    "content-encoding", "content-language", "content-type", "if-range", "pragma", "range", "user-agent"
+)

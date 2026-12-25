@@ -1,5 +1,8 @@
 package dev.brewkits.kmpworkmanager.workers
 
+import dev.brewkits.kmpworkmanager.workers.utils.writeDownloadSource
+import dev.brewkits.kmpworkmanager.workers.utils.DownloadSource
+import okio.Path
 import dev.brewkits.kmpworkmanager.workers.utils.HttpWorkerJson
 import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
@@ -237,6 +240,7 @@ class BuiltinWorkersTest {
 
         // Pre-populate a partial with 5 bytes (simulating a previous interrupted attempt).
         fileSystem.write(partialPath) { writeUtf8("HELLO") }
+        fileSystem.writeSourceOf(partialPath, totalBytes = 11)
 
         var observedRangeHeader: String? = null
         val mockEngine = MockEngine { request ->
@@ -269,6 +273,7 @@ class BuiltinWorkersTest {
         } finally {
             if (fileSystem.exists(savePath)) fileSystem.delete(savePath)
             if (fileSystem.exists(partialPath)) fileSystem.delete(partialPath)
+            fileSystem.delete("$partialPath.source".toPath())
         }
     }
 
@@ -301,6 +306,7 @@ class BuiltinWorkersTest {
         } finally {
             if (fileSystem.exists(savePath)) fileSystem.delete(savePath)
             if (fileSystem.exists(partialPath)) fileSystem.delete(partialPath)
+            fileSystem.delete("$partialPath.source".toPath())
         }
     }
 
@@ -311,6 +317,7 @@ class BuiltinWorkersTest {
         val fileSystem = FileSystem.SYSTEM
 
         fileSystem.write(partialPath) { writeUtf8("COMPLETE") }
+        fileSystem.writeSourceOf(partialPath, totalBytes = 8)
 
         val mockEngine = MockEngine { _ ->
             respond(content = "", status = HttpStatusCode.RequestedRangeNotSatisfiable)
@@ -332,6 +339,7 @@ class BuiltinWorkersTest {
         } finally {
             if (fileSystem.exists(savePath)) fileSystem.delete(savePath)
             if (fileSystem.exists(partialPath)) fileSystem.delete(partialPath)
+            fileSystem.delete("$partialPath.source".toPath())
         }
     }
 
@@ -342,6 +350,7 @@ class BuiltinWorkersTest {
         val fileSystem = FileSystem.SYSTEM
 
         fileSystem.write(partialPath) { writeUtf8("PARTIAL") }
+        fileSystem.writeSourceOf(partialPath, totalBytes = null)
 
         val mockEngine = MockEngine { _ ->
             respond(content = "boom", status = HttpStatusCode.BadGateway)
@@ -362,6 +371,7 @@ class BuiltinWorkersTest {
         } finally {
             if (fileSystem.exists(savePath)) fileSystem.delete(savePath)
             if (fileSystem.exists(partialPath)) fileSystem.delete(partialPath)
+            fileSystem.delete("$partialPath.source".toPath())
         }
     }
 
@@ -397,6 +407,12 @@ class BuiltinWorkersTest {
         } finally {
             if (fileSystem.exists(savePath)) fileSystem.delete(savePath)
             if (fileSystem.exists(partialPath)) fileSystem.delete(partialPath)
+            fileSystem.delete("$partialPath.source".toPath())
         }
     }
+
+    /** Since 3.5.2, a partial is only used if it is known what it is a part of. */
+    private fun FileSystem.writeSourceOf(partial: Path, totalBytes: Long?) = writeDownloadSource(
+        "$partial.source".toPath(), DownloadSource(DownloadSource.hash("https://example.com/file.bin"), totalBytes = totalBytes)
+    )
 }

@@ -383,6 +383,18 @@ interceptor ever sees it.
 
 ---
 
+### v3.5.2 Security Review
+
+**Date:** December 2026
+
+| Finding | File | Fix |
+|---------|------|-----|
+| Custom secret headers (API keys, signatures) followed a redirect to another host | `SecureRedirectFollowing.kt` | At another origin, only an allowlist of harmless headers is sent. A change of port, or from `https` to `http`, counts as another origin. |
+| Limits checked only after the whole body was in memory | download workers, `TokenRefresh.kt` | Bodies are read as a stream, and the transfer stops at the limit. |
+| File and field names could add headers to a multipart body | upload workers | Quotes and line breaks are escaped. |
+
+---
+
 ### v2.3.1 Security Assessment
 
 **Date:** February 2026
@@ -420,6 +432,11 @@ interceptor ever sees it.
 ---
 
 ## Changelog
+
+### v3.5.2 (December 2026)
+- ✅ Custom headers are no longer sent to another origin after a redirect
+- ✅ Size limits stop a transfer while it runs
+- ✅ File and field names cannot add headers to an upload
 
 ### v3.4.0 (September 2026)
 - ✅ Fixed unbounded response-body read in token-refresh flow (`TokenRefresh.kt`)
