@@ -7,7 +7,24 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
 
 ---
 
-## v3.5.1 — remaining open items — 🚧 in progress
+## v3.5.2 — reliability — 🚧 in review
+
+A review of the whole library, and fixes for what it found. The
+[release notes](./release-notes/v3.5.2-RELEASE-NOTES.md) have the list. Left open on purpose:
+
+- ⏳ **WorkManager 2.10** — 2.9 does not stop a foreground service that has used up Android 15's 6 hours, and the app
+  crashes. An update would force consumers to compile against API 35, so it goes into 4.0. Until then, apps can add
+  2.10 themselves, see [ANDROID_FGS_GUIDE.md](./ANDROID_FGS_GUIDE.md#4-android-15-6-hours-a-day).
+- 💭 **`SCHEDULE_EXACT_ALARM` in the library's manifest** — every app gets it, whether it uses exact alarms or not.
+  Removing it breaks those that do.
+- 💭 **Alarms that came due while the device was off** are not made up for (Android).
+- 💭 **Limits of 10 MB for uploads and 50 MB for downloads** are fixed.
+- 💭 **`onChain…` telemetry on Android**, and a public `WorkerDiagnostics` on iOS.
+- 💭 **`Constraints.allowWhileIdle`, `qos` and `extras`, `ScheduleResult.THROTTLED`** — unused. Implement or remove in 4.0.
+
+---
+
+## v3.5.1 — remaining open items — 🚧 in review
 
 - ✅ **iOS TLS pinning for RSA keys** — 3.5.0 prepended a wrong SubjectPublicKeyInfo header for
   RSA-2048 and had none for RSA-3072, so a correctly pinned host using either key refused every
@@ -625,7 +642,7 @@ v2.6 polishes the rough edges that surface during on-call.
 
 ### 5. DI-agnostic init — ✅ shipped in 3.3.0
 Promoted out of v2.6 and rescoped after [discussion #66](https://github.com/brewkits/kmpworkmanager/discussions/66).
-See [v3.3 — DI-agnostic init](#v33--di-agnostic-init-koin-removal) below.
+See [v3.3 — DI-agnostic init](#v33--di-agnostic-init-koin-removal---shipped-in-330) below.
 
 ### 6. Flutter parity — Group 2 built-in workers
 - ✅ **HMAC-SHA256 request signing** (`request_signing.dart` parity) — shipped, see #81 above.

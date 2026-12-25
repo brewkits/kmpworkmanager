@@ -342,49 +342,7 @@ scheduler.enqueue(
 
 **Platform Implementations**:
 - **Android**: java.util.zip.ZipOutputStream
-- **iOS**: Foundation APIs (basic), recommend ZIPFoundation for production
-
----
-
-## Extension Functions
-
-For easier usage, import extension functions:
-
-```kotlin
-import dev.brewkits.kmpworkmanager.workers.builtins.scheduleHttpRequest
-import dev.brewkits.kmpworkmanager.workers.builtins.scheduleDownload
-import dev.brewkits.kmpworkmanager.workers.builtins.scheduleUpload
-import dev.brewkits.kmpworkmanager.workers.builtins.scheduleCompression
-
-// Simplified scheduling
-scheduler.scheduleHttpRequest(
-    id = "ping-api",
-    url = "https://api.example.com/ping",
-    method = "POST",
-    body = """{"status":"active"}"""
-)
-
-scheduler.scheduleDownload(
-    id = "download-file",
-    url = "https://example.com/file.zip",
-    savePath = "/downloads/file.zip",
-    requiresCharging = true
-)
-
-scheduler.scheduleUpload(
-    id = "upload-photo",
-    url = "https://api.example.com/upload",
-    filePath = "/storage/photo.jpg",
-    headers = mapOf("Authorization" to "Bearer token")
-)
-
-scheduler.scheduleCompression(
-    id = "compress-logs",
-    inputPath = "/storage/logs",
-    outputPath = "/storage/logs.zip",
-    compressionLevel = "high"
-)
-```
+- **iOS**: the system's zlib
 
 ---
 
@@ -560,7 +518,6 @@ The download and upload workers report progress. Collect it from `TaskProgressBu
 - A retry of `ParallelHttpUploadWorker` sends all files again, also those that arrived
 
 ### FileCompressionWorker
-- iOS implementation is basic (recommends ZIPFoundation for production)
 - No encryption support
 - No password protection
 - No multi-volume archives
@@ -586,8 +543,8 @@ engine stays Ktor-free. Add it only if you use `Http*` / `ParallelHttp*` workers
 
 ```kotlin
 commonMain.dependencies {
-    implementation("dev.brewkits:kmpworkmanager:3.1.0")        // core engine (no Ktor)
-    implementation("dev.brewkits:kmpworkmanager-http:3.1.0")   // HTTP workers (Ktor 3)
+    implementation("dev.brewkits:kmpworkmanager:<version>")        // core engine (no Ktor)
+    implementation("dev.brewkits:kmpworkmanager-http:<version>")   // HTTP workers (Ktor 3)
 }
 ```
 
@@ -625,18 +582,12 @@ Error: Request timed out
 ```
 **Solution**: Increase `timeoutMs` in config. Check network speed.
 
-### Compression failed (iOS)
-```
-Warning: iOS ZIP compression requires ZIPFoundation library
-```
-**Solution**: Current iOS implementation is basic. For production, integrate ZIPFoundation library.
-
 ---
 
 ## FAQ
 
 **Q: Can I process HTTP response data?**
-A: No, the workers only check status codes. Implement a custom worker for that.
+A: No, only the status, the size and a few other values are returned. Write your own worker for that.
 
 **Q: Do workers support authentication flows?**
 A: They support custom headers (Bearer tokens, API keys), HMAC signatures (`hmacSigning`) and a token refresh on `401` (`tokenRefresh`).

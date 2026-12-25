@@ -53,33 +53,61 @@ class MyApplication : Application() {
 <details>
 <summary><b>iOS setup</b></summary>
 
-**1. AppDelegate**:
+**1. `Info.plist`**. The first identifier runs tasks, whatever ids they have. The second runs chains:
+
+```xml
+<key>BGTaskSchedulerPermittedIdentifiers</key>
+<array>
+    <string>kmp_master_dispatcher_task</string>
+    <string>kmp_chain_executor_task</string>
+</array>
+<key>UIBackgroundModes</key>
+<array>
+    <string>processing</string>
+    <string>fetch</string>
+</array>
+```
+
+**2. Kotlin**, in `iosMain`:
+
+```kotlin
+// Setup.kt
+fun initKmpWorkManager() = KmpWorkManager.initialize(workerFactory = IosWorkerFactoryGenerated())
+
+fun kmpScheduler() = KmpWorkManager.getInstance().backgroundTaskScheduler
+fun kmpDispatcher() = KmpWorkManager.getInstance().dynamicTaskDispatcher
+fun kmpChainExecutor() = KmpWorkManager.getInstance().chainExecutor
+```
+
+**3. Swift**. Register both handlers before the app has finished launching:
 
 ```swift
 @main
-class AppDelegate: UIResponder, UIApplicationDelegate {
-
-    override init() {
-        super.init()
-        // Expose these from Kotlin, e.g. in a Setup.kt:
-        //   fun initKmpWorkManager() =
-        //       KmpWorkManager.initialize(workerFactory = IosWorkerFactoryGenerated())
-        //   fun kmpChainExecutor() = KmpWorkManager.getInstance().chainExecutor
+struct MyApp: App {
+    init() {
         SetupKt.initKmpWorkManager()
-    }
 
-    func application(_ application: UIApplication,
-                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         BGTaskScheduler.shared.register(
-            forTaskWithIdentifier: "kmp_chain_executor_task",
-            using: nil
+            forTaskWithIdentifier: "kmp_master_dispatcher_task", using: nil
+        ) { task in
+            IosBackgroundTaskHandler.shared.handleMasterDispatcherTask(
+                task: task,
+                dispatcher: SetupKt.kmpDispatcher(),
+                scheduler: SetupKt.kmpScheduler()
+            )
+        }
+        BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: "kmp_chain_executor_task", using: nil
         ) { task in
             IosBackgroundTaskHandler.shared.handleChainExecutorTask(
                 task: task,
                 chainExecutor: SetupKt.kmpChainExecutor()
             )
         }
-        return true
+    }
+
+    var body: some Scene {
+        WindowGroup { ContentView() }
     }
 }
 ```
@@ -87,16 +115,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 > **No DI framework required since v3.3.0.** If your app uses Koin or Hilt, bind
 > `KmpWorkManager.getInstance()` from your own module — see
 > [`docs/MIGRATION_V3.3.0.md`](docs/MIGRATION_V3.3.0.md).
-
-**2. `Info.plist`**:
-
-```xml
-<key>BGTaskSchedulerPermittedIdentifiers</key>
-<array>
-    <string>kmp_chain_executor_task</string>
-    <!-- Add other worker bgTaskIds here -->
-</array>
-```
 
 Full setup: [docs/platform-setup.md](docs/platform-setup.md)
 
@@ -153,7 +171,7 @@ class SyncWorkerAndroid : AndroidWorker {
 // iosMain
 import dev.brewkits.kmpworkmanager.annotations.Worker
 
-@Worker(name = "SyncWorker", bgTaskId = "sync_task")
+@Worker(name = "SyncWorker")
 class SyncWorkerIos : IosWorker {
     override suspend fun doWork(input: String?, env: WorkerEnvironment) =
         SyncWorker().doWork(input, env)
@@ -189,7 +207,8 @@ On a key collision the previous step's value wins, matching WorkManager's defaul
 scheduler.beginWith(TaskRequest("DownloadWorker", inputJson = """{"url":"$fileUrl"}"""))
     // DownloadWorker returns Success(data = {"filePath": "/tmp/x.zip"})
     .then(TaskRequest("ValidateWorker", mergeOutputFromPreviousStep = true))  // sees filePath
-    .then(TaskRequest("UploadWorker", mergeOutputFromPreviousStep = true))    // sees filePath
+    // Sees what ValidateWorker returns, so that has to pass filePath on.
+    .then(TaskRequest("UploadWorker", mergeOutputFromPreviousStep = true))
     .enqueue()
 ```
 
@@ -213,9 +232,6 @@ scheduler.cancelByTag("user-123")
 // Or cancel every task of one worker type:
 scheduler.cancelByWorkerClass("SyncWorker")
 ```
-
-> `cancelByTag` does not cover `TaskTrigger.Exact` on Android — exact alarms run through
-> `AlarmManager`, which is not tag-indexed. Cancel those by id.
 
 ### Skip work that has gone stale
 
@@ -260,63 +276,24 @@ and no recovery mechanism for incomplete work. Getting it wrong means your tasks
 
 | Trigger | Android | iOS | Notes |
 |---------|---------|-----|-------|
-| `OneTime(delayMs)` | WorkManager | BGTaskScheduler | Minimum delay may be enforced by OS |
+| `OneTime(initialDelayMs)` | WorkManager | BGTaskScheduler | Minimum delay may be enforced by OS |
 | `Periodic(intervalMs)` | WorkManager | BGTaskScheduler | Min 15 min on both platforms |
-| `Exact(epochMs)` | AlarmManager | Best-effort | iOS: shows a notification by default — worker code does not run unless the user taps it or the app is reopened. Not a substitute for Android's real exact alarm; see `docs/iOS-EXACT-ALARM-GUIDE.md` |
+| `Exact(atEpochMillis)` | AlarmManager | Best-effort | iOS: shows a notification by default — worker code runs when the app is opened next, if the app asks for it. Not a substitute for Android's real exact alarm; see `docs/iOS-EXACT-ALARM-GUIDE.md` |
 | `Windowed(earliest, latest)` | WorkManager with delay | BGTaskScheduler | Preferred over Exact on iOS |
-| `ContentUri(uri)` | WorkManager ContentUriTrigger | — | Android only |
+| `ContentUri(uriString)` | WorkManager ContentUriTrigger | — | Android only |
 
 ---
 
-## What's new in v3.4.0
+## What's new
 
-**Jetpack WorkManager parity.** Four features native WorkManager users expect, now on both
-platforms: **task tags + group cancellation** (`cancelByTag` / `cancelByWorkerClass`),
-**per-task deadlines** (`deadlineMs` — skip rather than run stale work), the **chain
-InputMerger** (`mergeOutputFromPreviousStep` — pass a step's output into the next step's
-input), and **`ExistingPolicy.UPDATE`** (change a periodic task's constraints without
-resetting its interval timer). See the sections above for usage.
+- **3.5.1 and 3.5.2:** many fixes for tasks and chains that were lost, ran twice, or did not run.
+- **3.5.0:** `kmpworker-testing` with a fake scheduler for your unit tests.
+- **3.4.0:** tags and group cancellation, `deadlineMs`, data between the steps of a chain, `ExistingPolicy.UPDATE`,
+  `observeTaskState` and `queryTasks`, bandwidth limits, background uploads on iOS.
+- **3.2.0, breaking:** apps with heavy tasks have to declare the foreground service permissions themselves, see the
+  [migration guide](docs/MIGRATION_V3.2.0.md).
 
-Adding `cancelByTag`/`cancelByWorkerClass` to `BackgroundTaskScheduler` is source-compatible
-— both ship with no-op default implementations so existing custom schedulers and test doubles
-keep compiling. Classes that *override* `enqueue()` must add the new `tags` and `deadlineMs`
-parameters.
-
-**Second Android/iOS constraint-parity pass.** Six gaps closed, all previously just unwired
-rather than platform-impossible: `requiresUnmeteredNetwork`/`requiresCharging` now enforced
-for standalone iOS tasks (not just chain steps), `backoffPolicy`/`backoffDelayMs` now affect
-real iOS retry timing, `SystemConstraint.REQUIRE_BATTERY_NOT_LOW`/`ALLOW_LOW_BATTERY`
-implemented on iOS, and Android's `setExpedited()` now actually respects `TaskPriority` as
-documented (a real behavior change for `NORMAL`/`LOW` tasks — see [CHANGELOG.md](CHANGELOG.md)).
-
-**Two `WorkQuery`-style batch APIs**, matching `androidx.work.WorkQuery`'s own
-AND-across-axes/OR-within-axis semantics: `observeTaskState(id): Flow<TaskState>` for a live
-state stream (`Enqueued`/`Running`/`Succeeded`/`Failed`/`Cancelled`/`Unknown`), and
-`queryTasks(tags, workerClassNames, states): List<QueriedTask>` for a batch read filtered by
-any combination of those three. Both ship with no-op defaults for source compatibility.
-
-**Extends two "Ultra" iOS features shipped in earlier releases**: `IosBackgroundUploadWorker`
-(upload counterpart to the download-only `IosBackgroundDownloadWorker`), `sharedContainerIdentifier`
-on both background-transfer configs (App Group transport sharing), and a new
-`KmpWorkManager.initialize(appGroupIdentifier = ...)` for read-only cross-process task
-visibility — see [`docs/IOS_APP_GROUP_STORAGE.md`](docs/IOS_APP_GROUP_STORAGE.md).
-
-**Closes out Flutter parity Group 2**: `maxBytesPerSecond` bandwidth throttling on all four
-HTTP download/upload configs (`kmpworkmanager-http`), a token-bucket rate limiter shared
-across every concurrent chunk/file in the parallel variants.
-
-**Documentation accuracy sweep**: `TaskTrigger.Exact` on iOS corrected to reflect its real
-best-effort behavior (it does not guarantee code execution — see
-[`docs/iOS-EXACT-ALARM-GUIDE.md`](docs/iOS-EXACT-ALARM-GUIDE.md)), and a pre-refactor
-`Constraints`/`ExistingPolicy` shape that had drifted into several docs (`networkType`,
-`requiresBatteryNotLow`, `expedited` as a `Constraints` field, a fictional `APPEND`/
-`APPEND_OR_REPLACE` on `ExistingPolicy`) corrected throughout.
-
-## What's new in v3.2.0
-
-**Opt-In Permissions Architecture (Android).** To comply with strict Play Store guidelines and prevent unwarranted app rejections, KMP WorkManager no longer automatically merges `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_DATA_SYNC` permissions into your app's manifest. If your app only uses standard background tasks, this update ensures you won't be blocked during app review.
-
-> **Breaking Change for Heavy Worker Users:** If you use `KmpHeavyWorker`, you **must** now manually declare the required FGS permissions in your `AndroidManifest.xml`. See the [v3.2.0 Migration Guide](docs/MIGRATION_V3.2.0.md).
+Details are in the [release notes](docs/release-notes) and the [changelog](CHANGELOG.md).
 
 ## Previous releases
 
@@ -346,9 +323,8 @@ did. File uploads cannot sign the body.
 > **Camera / media-app advisory.** For burst upload (50 photos at once), use
 > `ParallelHttpUploadWorker` instead of one chain step per file. For RAW / video
 > downloads over cellular, prefer `IosBackgroundDownloadWorker` on iOS so the
-> transfer survives the system terminating the app (not a swipe-to-quit by the user). `HttpUploadWorker` is the only stable worker
-> without resumable/chunked semantics — pin those uploads to Wi-Fi
-> (`Constraints(requiresUnmeteredNetwork = true)`) until v2.6.
+> transfer survives the system terminating the app (not a swipe-to-quit by the user). Uploads cannot be
+> resumed, so pin large ones to Wi-Fi (`Constraints(requiresUnmeteredNetwork = true)`).
 
 ---
 
@@ -367,26 +343,27 @@ fc00::/7, fe80::/10
 
 RFC 3986 UserInfo bypass and multi-`@` authority attacks are both handled. DNS rebinding is a known limitation — use certificate pinning or an egress proxy for high-trust environments.
 
-**Input size validation** — inputs exceeding WorkManager's 10 KB `Data` limit throw `IllegalArgumentException` at enqueue time.
+**Input size** — WorkManager allows 10 KB of input. On Android, the library keeps larger input in a file. For periodic
+tasks, it is refused (`REJECTED_OS_POLICY`).
 
 ---
 
 ## Testing
 
 ```
-1,505 tests across 8 source sets
+1,670 tests across 8 source sets
 ```
 
 | Source set | Tests | Runs on |
 |---|---:|---|
-| `kmpworker` commonTest | 485 | all platforms |
-| `kmpworker` iosTest | 625 | iOS simulator |
-| `kmpworker` androidUnitTest | 177 | JVM (Robolectric) |
+| `kmpworker` commonTest | 490 | all platforms |
+| `kmpworker` iosTest | 707 | iOS simulator |
+| `kmpworker` androidUnitTest | 210 | JVM (Robolectric) |
 | `kmpworker` androidInstrumentedTest | 76 (9 are diagnostics — see below) | device / emulator |
-| `kmpworker-http` commonTest | 102 | all platforms |
-| `kmpworker-http` iosTest | 3 | iOS simulator (opt-in, network) |
-| `kmpworker-ksp` test | 29 | JVM |
-| `kmpworker-testing` commonTest | 8 | all platforms |
+| `kmpworker-http` commonTest | 129 | all platforms |
+| `kmpworker-http` iosTest | 15 | iOS simulator (3 of them opt-in, network) |
+| `kmpworker-ksp` test | 30 | JVM |
+| `kmpworker-testing` commonTest | 13 | all platforms |
 
 > **Nine of the 76 instrumented tests are diagnostics, not verification.**
 > `ChineseROMCompatibilityTest` inspects the device it runs on — manufacturer,
@@ -446,7 +423,9 @@ assertTrue(fakeScheduler.cancelledIds.isEmpty())
 | [Task Chains](docs/task-chains.md) | Chain API and recovery semantics |
 | [Built-in Workers](docs/BUILTIN_WORKERS_GUIDE.md) | Worker reference and input schema |
 | [Constraints & Triggers](docs/constraints-triggers.md) | All scheduling options |
+| [Examples](docs/examples.md) | Snippets for common cases |
 | [iOS Best Practices](docs/ios-best-practices.md) | BGTask gotchas and recommendations |
+| [From Android to iOS](docs/ios-migration.md) | What changes if you know WorkManager |
 | [iOS BGTask Hard Limits](docs/IOS_BGTASK_LIMITS.md) | Opportunistic scheduling, time budget, headless DI |
 | [iOS Exact Alarm Guide](docs/iOS-EXACT-ALARM-GUIDE.md) | What `TaskTrigger.Exact` actually does on iOS, and what not to use it for |
 | [App Store Review Compliance](docs/APPLE_APP_STORE_REVIEW_GUIDELINES.md) | §2.5.4 — what gets rejected and how to ship safely |
@@ -477,7 +456,7 @@ assertTrue(fakeScheduler.cancelledIds.isEmpty())
 ## Contributing
 
 ```bash
-./gradlew :kmpworker:allTests   # all platforms must pass before opening a PR
+./gradlew :kmpworker:iosSimulatorArm64Test :kmpworker:testDebugUnitTest   # must pass before opening a PR
 ```
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).

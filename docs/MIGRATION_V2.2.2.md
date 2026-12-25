@@ -512,7 +512,7 @@ dependencies {
 ## 9️⃣ Getting Help
 
 **Found an issue?**
-1. Check [Release Notes](./V2.2.2_RELEASE_NOTES.md)
+1. Check [Release Notes](../CHANGELOG.md)
 2. Search [GitHub Issues](https://github.com/brewkits/kmpworkmanager/issues)
 3. Create new issue with:
    - v2.2.2 tag
@@ -520,7 +520,7 @@ dependencies {
    - Stack trace (if crash)
 
 **Need clarification?**
-- [API Documentation](./API.md)
+- [API Documentation](api-reference.md)
 - [GitHub Discussions](https://github.com/brewkits/kmpworkmanager/discussions)
 
 ---

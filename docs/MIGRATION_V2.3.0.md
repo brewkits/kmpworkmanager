@@ -524,7 +524,7 @@ Use this checklist to track your migration:
 
 ### Resources
 
-- 📖 **[V2.3.0 Release Notes](V2.3.0_RELEASE_NOTES.md)** - Full feature list
+- 📖 **[V2.3.0 Release Notes](../CHANGELOG.md)** - Full feature list
 - 📚 **[API Reference](api-reference.md)** - Complete API documentation
 - 🔧 **[Built-in Workers Guide](BUILTIN_WORKERS_GUIDE.md)** - Worker data return examples
 - 💡 **[Examples](examples.md)** - Real-world code samples

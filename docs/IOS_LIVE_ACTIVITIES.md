@@ -118,7 +118,7 @@ override suspend fun doWork(input: String?, env: WorkerEnvironment): WorkerResul
     for (i in 1..100) {
         doStep(i)
         env.progressListener?.onProgressUpdate(
-            WorkerProgress(percentage = i, message = "Uploading $i%")
+            WorkerProgress(progress = i, message = "Uploading $i%")
         )
     }
     return WorkerResult.Success("Done")

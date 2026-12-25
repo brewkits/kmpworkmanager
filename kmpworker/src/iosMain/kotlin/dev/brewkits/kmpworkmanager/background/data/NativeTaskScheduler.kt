@@ -1071,15 +1071,12 @@ public class NativeTaskScheduler(
      * The scan runs on a background thread — [execute] is called from a background thread.
      * If your worker execution needs to happen on the main thread, dispatch inside [execute].
      *
-     * ```swift
-     * // AppDelegate.swift
-     * func applicationDidBecomeActive(_ application: UIApplication) {
-     *     KmpWorkManager.shared.backgroundTaskScheduler.checkAndExecuteMissedExactAlarms { workerName, inputJson in
-     *         // Called on a background thread — dispatch to main if needed
-     *         DispatchQueue.main.async {
-     *             let worker = workerFactory.createWorker(workerName)
-     *             worker?.doWork(inputJson: inputJson)
-     *         }
+     * ```kotlin
+     * // iosMain, called from Swift each time the app becomes active
+     * fun runMissedAlarms() {
+     *     val kmp = KmpWorkManager.getInstance()
+     *     (kmp.backgroundTaskScheduler as NativeTaskScheduler).checkAndExecuteMissedExactAlarms { worker, input ->
+     *         scope.launch { kmp.singleTaskExecutor.executeTask(worker, input) }
      *     }
      * }
      * ```

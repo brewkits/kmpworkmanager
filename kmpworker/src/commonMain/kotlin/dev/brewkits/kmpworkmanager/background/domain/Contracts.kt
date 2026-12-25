@@ -125,6 +125,10 @@ enum class SystemConstraint {
  *     WorkManager has no native max-retry API.
  *   - iOS: for chains, resolved into the chain-level retry budget (`ChainProgress.maxRetries`);
  *     for single tasks, persisted into task metadata and enforced by the dynamic dispatcher.
+ *
+ * @property allowWhileIdle Has no effect at present.
+ * @property qos Has no effect at present.
+ * @property extras Has no effect at present.
  */
 @Serializable
 data class Constraints(
@@ -208,8 +212,15 @@ enum class ExistingPolicy {
  * Result of a task scheduling operation.
  */
 enum class ScheduleResult {
+    /** Scheduled, or left as it was with [ExistingPolicy.KEEP]. */
     ACCEPTED,
+
+    /** Not scheduled: the platform cannot do it, does not permit it, or refused it. The log has the reason. */
     REJECTED_OS_POLICY,
+
+    /** The window of [TaskTrigger.Windowed] is over. */
     DEADLINE_ALREADY_PASSED,
+
+    /** Not returned at present. */
     THROTTLED
 }

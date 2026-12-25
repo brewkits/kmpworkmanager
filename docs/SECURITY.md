@@ -66,14 +66,14 @@ if (!SecurityValidator.validateURL(url)) {
 ### 🔒 Resource Limits
 
 **File Upload Protection:**
-- Maximum file size: 100MB
+- Maximum size: 10MB
 - Clear error messages on oversized files
 - Prevents OOM crashes
 
 **Request/Response Limits:**
 - Request body: 10MB maximum
 - Response body: 50MB maximum
-- Configurable via `SecurityValidator` constants
+- Fixed, see the constants in `SecurityValidator`
 
 **HTTP Client Management:**
 - Automatic cleanup in finally blocks
@@ -271,7 +271,7 @@ try {
     val obj = json.decodeFromString<Task>(input)
     // Validate object state
     require(obj.isValid()) { "Invalid task" }
-} catch (e: Exception) {
+} catch (e: SerializationException) {
     // Handle deserialization errors
 }
 ```
@@ -405,7 +405,7 @@ interceptor ever sees it.
 | Category | Rating | Notes |
 |----------|--------|-------|
 | SSRF Protection | ✅ PASS | Comprehensive validation implemented |
-| Resource Limits | ✅ PASS | File size limits enforced (100MB) |
+| Resource Limits | ✅ PASS | File size limits enforced |
 | Input Validation | ✅ PASS | Path traversal prevented |
 | Data Encryption | ⚠️ N/A | Responsibility of host application |
 | Dependency Security | ✅ PASS | All dependencies up to date |
@@ -447,7 +447,7 @@ interceptor ever sees it.
 ### v2.3.1 (February 2026)
 - ✅ Added comprehensive SSRF protection
 - ✅ Added 50+ security tests
-- ✅ Added file size limits (100MB)
+- ✅ Added file size limits
 - ✅ Added URL validation documentation
 
 ### v2.3.0 (February 2026)
@@ -458,6 +458,6 @@ interceptor ever sees it.
 
 ---
 
-**Last Updated:** September 2026
-**Version:** 3.4.0
+**Last Updated:** December 2026
+**Version:** 3.5.2
 **Maintainer:** Nguyễn Tuấn Việt — report vulnerabilities via [GitHub Security Advisories](https://github.com/brewkits/kmpworkmanager/security/advisories/new), not email.
