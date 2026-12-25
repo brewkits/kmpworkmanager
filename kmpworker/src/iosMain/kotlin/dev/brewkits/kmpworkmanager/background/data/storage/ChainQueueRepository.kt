@@ -27,6 +27,8 @@ import platform.Foundation.NSData
 import platform.Foundation.NSDate
 import platform.Foundation.NSError
 import platform.Foundation.NSFileHandle
+import platform.Foundation.NSFileSize
+import platform.Foundation.NSNumber
 import platform.Foundation.NSURL
 import platform.Foundation.closeFile
 import platform.Foundation.create
@@ -34,7 +36,6 @@ import platform.Foundation.fileHandleForWritingToURL
 import platform.Foundation.seekToEndOfFile
 import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.writeData
-import kotlin.concurrent.AtomicInt
 
 /**
  * Owns the two append-only queues — the chain execution queue and the dynamic single-task
@@ -125,11 +126,6 @@ internal class ChainQueueRepository(
     // it, giving the outer ordering:
     //   ChainQueueRepository.queueMutex → AppendOnlyQueue.queueMutex
     //
-    // (This used to name an AppendOnlyQueue.corruptionMutex in the middle. That lock was
-    // acquired in exactly one place in that class and protected nothing its queueMutex did
-    // not already protect, so it was removed in v3.5.0 — see the corruption branch of
-    // AppendOnlyQueue.dequeue().)
-    //
     // ChainProgressStore's progressMutex is also in play, via replaceChainAtomic's call to
     // deleteChainProgress: the real ordering there is queueMutex → progressMutex.
     //
@@ -161,25 +157,11 @@ internal class ChainQueueRepository(
      */
     private val enqueueMutex = Mutex()
 
-    /**
-     * Queue size counter for O(1) size checks.
-     * Initialized to [UNINITIALIZED_COUNTER] (-1) instead of 0.
-     *
-     * **Why -1 and not 0:** if `enqueueChain` is called before the real value is known, a
-     * limit check against 0 allows enqueues even when the queue already holds cap-1 items
-     * (app restart with a nearly-full queue).
-     *
-     * The sentinel signals `enqueueChain` to read the actual size from disk (O(N), one-time)
-     * before checking the limit. Afterwards the counter is accurate and checks are O(1).
-     */
-    private val queueSizeCounter = AtomicInt(UNINITIALIZED_COUNTER)
-
     // There is no tasksQueueMutex counterpart to queueMutex. One was declared alongside
     // these when the dynamic-task queue was added (ca9db14) and never acquired anywhere; it
     // sat unused in IosFileStorage until this move made detekt notice. Dropped rather than
     // carried: a mutex nobody takes is not protection, it is a claim of protection.
     private val enqueueTasksMutex = Mutex()
-    private val tasksQueueSizeCounter = AtomicInt(UNINITIALIZED_COUNTER)
 
     /**
      * Enqueue a chain ID to the queue (thread-safe, atomic).
@@ -200,19 +182,9 @@ internal class ChainQueueRepository(
     /**
      * Internal enqueue without enqueueMutex — called from replaceChainAtomic (under queueMutex).
      *
-     * **Cross-process safety:** [queueSizeCounter] is an in-process AtomicInt. If two
-     * OS processes share the same storage path (e.g. main app + Notification Service
-     * Extension), each process holds an independent counter that diverges after any
-     * enqueue/dequeue in the other process. Using the counter for the maxQueueSize
-     * check would allow the limit to be exceeded by the number of concurrent processes.
-     *
-     * Fix: always read the actual size from disk for the limit check. The counter is
-     * still updated for in-process approximations (e.g. debug logging), but the
-     * authoritative check is the disk size. Enqueue is not a hot path (called once
-     * per chain schedule), so the O(disk) overhead is acceptable.
+     * The limit is checked against the disk, because other instances and processes use the same queue.
      */
     private suspend fun enqueueChainInternal(chainId: String) {
-        // Always read disk size for the limit check — cross-process safe.
         val currentSize = queue.getSize()
 
         if (currentSize >= maxQueueSize) {
@@ -231,44 +203,17 @@ internal class ChainQueueRepository(
 
         queue.enqueue(chainId)
 
-        // Keep in-process counter roughly in sync for diagnostic logging.
-        // Not used for enforcement — disk read above is authoritative.
-        if (queueSizeCounter.value == UNINITIALIZED_COUNTER) {
-            queueSizeCounter.value = currentSize + 1
-        } else {
-            queueSizeCounter.incrementAndGet()
-        }
-
         Logger.v(LogTags.CHAIN, "Enqueued chain $chainId. Queue size (disk): $currentSize → ${currentSize + 1}")
     }
 
-    /**
-     * Dequeue the first chain ID from the queue (thread-safe, atomic)
-     * Updates queue size counter atomically
-     * @return Chain ID or null if queue is empty
-     */
-    suspend fun dequeueChain(): String? {
-        // O(1) dequeue operation (with automatic compaction at 80% threshold)
-        val chainId = queue.dequeue()
+    /** Returns a chain that was taken with [dequeueChain]. Not subject to the limits for new ones. */
+    suspend fun putBackChain(chainId: String) = queue.putBack(chainId)
 
-        if (chainId == null) {
-            Logger.v(LogTags.CHAIN, "Queue is empty")
-        } else {
-            // Decrement counter atomically (lock-free), only if already initialized
-            val currentVal = queueSizeCounter.value
-            if (currentVal != UNINITIALIZED_COUNTER && currentVal > 0) {
-                queueSizeCounter.decrementAndGet()
-            }
-            val remaining = if (queueSizeCounter.value == UNINITIALIZED_COUNTER) {
-                "unknown"
-            } else {
-                queueSizeCounter.value.toString()
-            }
-            Logger.v(LogTags.CHAIN, "Dequeued chain $chainId. Remaining: $remaining")
-        }
+    /** Returns a task that was taken with [dequeueTask]. Not subject to the limits for new ones. */
+    suspend fun putBackTask(id: String) = tasksQueue.putBack(id)
 
-        return chainId
-    }
+    /** The first chain in the queue, now taken out of it, or `null` if there is none. */
+    suspend fun dequeueChain(): String? = queue.dequeue().also { Logger.v(LogTags.CHAIN, "Dequeued chain: $it") }
 
     /**
      * Enqueue a task ID to the tasks queue (thread-safe, atomic).
@@ -286,38 +231,11 @@ internal class ChainQueueRepository(
 
         tasksQueue.enqueue(id)
 
-        if (tasksQueueSizeCounter.value == UNINITIALIZED_COUNTER) {
-            tasksQueueSizeCounter.value = currentSize + 1
-        } else {
-            tasksQueueSizeCounter.incrementAndGet()
-        }
-
         Logger.v(LogTags.SCHEDULER, "Enqueued task $id. Tasks queue size (disk): $currentSize → ${currentSize + 1}")
     }
 
-    /**
-     * Dequeue the first task ID from the tasks queue (thread-safe, atomic).
-     */
-    suspend fun dequeueTask(): String? {
-        val taskId = tasksQueue.dequeue()
-
-        if (taskId == null) {
-            Logger.v(LogTags.SCHEDULER, "Tasks queue is empty")
-        } else {
-            val currentVal = tasksQueueSizeCounter.value
-            if (currentVal != UNINITIALIZED_COUNTER && currentVal > 0) {
-                tasksQueueSizeCounter.decrementAndGet()
-            }
-            val remaining = if (tasksQueueSizeCounter.value == UNINITIALIZED_COUNTER) {
-                "unknown"
-            } else {
-                tasksQueueSizeCounter.value.toString()
-            }
-            Logger.v(LogTags.SCHEDULER, "Dequeued task $taskId. Remaining: $remaining")
-        }
-
-        return taskId
-    }
+    /** The first task in the tasks queue, now taken out of it, or `null` if there is none. */
+    suspend fun dequeueTask(): String? = tasksQueue.dequeue().also { Logger.v(LogTags.SCHEDULER, "Dequeued task: $it") }
 
     /**
      * True if [id] is currently sitting in the dynamic-task queue (dequeued only right
@@ -333,38 +251,19 @@ internal class ChainQueueRepository(
      */
     internal suspend fun isTaskInDynamicQueue(id: String): Boolean = tasksQueue.getAllItems().contains(id)
 
-    /**
-     * Every task id waiting in the dynamic-task queue, or `null` if some could not be read:
-     * `getAllItems` leaves those out without saying so.
-     */
+    /** Every task id waiting in the dynamic-task queue, or `null` if some could not be read. */
     internal suspend fun getQueuedTaskIds(): List<String>? =
-        tasksQueue.getAllItems().takeIf { it.size == tasksQueue.getSize() }
+        tasksQueue.readAll()?.let { items -> items.filterNotNull().takeIf { it.size == items.size } }
 
-    /**
-     * Get current tasks queue size.
-     */
-    suspend fun getTasksQueueSize(): Int {
-        val cached = tasksQueueSizeCounter.value
-        return if (cached == UNINITIALIZED_COUNTER) {
-            val actual = tasksQueue.getSize()
-            tasksQueueSizeCounter.value = actual
-            actual
-        } else {
-            cached
-        }
-    }
+    /** Tasks waiting, from disk: other instances and processes use the same queue. */
+    suspend fun getTasksQueueSize(): Int = tasksQueue.getSize()
 
     /**
      * Get current queue size — always reads from disk for correctness.
      *
-     * Multiple IosFileStorage instances sharing the same path (e.g. NativeTaskScheduler
-     * and ChainExecutor) each have an independent in-memory queueSizeCounter that can
-     * diverge after any enqueue/dequeue performed by the other instance.  Reading from
-     * disk on every call prevents stale-counter bugs at the cost of a single I/O per call,
-     * which is acceptable since getQueueSize() is called infrequently (once per BGTask).
+     * Other IosFileStorage instances and processes use the same queue.
      */
     suspend fun getQueueSize(): Int = queue.getSize()
-
 
     /**
      * Aggregate light/network profile of every task currently sitting in the dynamic-task
@@ -415,46 +314,20 @@ internal class ChainQueueRepository(
     /**
      * Sort the execution queue by task priority (highest first).
      *
-     * Drains all chain IDs from the queue, sorts them by the maximum [TaskPriority]
-     * weight of their tasks, then re-enqueues in descending priority order.
-     * This ensures CRITICAL and HIGH priority chains execute before NORMAL/LOW ones
-     * within the same BGTask window.
+     * CRITICAL and HIGH priority chains then run before NORMAL and LOW ones within the same BGTask
+     * window. A chain counts with its highest task; equal ones keep their order. An id that is queued
+     * more than once, as after a REPLACE, keeps only its first place.
      *
-     * **Crash safety:** Chain definitions remain on disk throughout — only queue order
-     * changes. If the process is killed mid-sort, chains may be orphaned in the queue
-     * (definition files exist but queue is partially empty). The next BGTask invocation
-     * will process whichever chains were successfully re-enqueued.
+     * Chains enqueued meanwhile stay in the queue: the order is applied to what it holds at that
+     * moment, in one step. They count as NORMAL, because their definition was not looked at yet.
      *
-     * Should be called once at the start of each batch execution window.
      */
     suspend fun sortQueueByPriority() {
-        val size = queue.getSize()
-        if (size <= 1) return  // Nothing to sort
-
-        // Read all items WITHOUT dequeuing them to prevent data loss if process crashes
-        val chainIds = queue.getAllItems()
-        if (chainIds.isEmpty()) return
-
-        // Sort by max priority weight (highest first), stable (preserves FIFO for equal priorities)
-        // `loadChainDefinition` is suspend (the self-healing path needs to evict the
-        // progress buffer entry under progressMutex), so we precompute weights
-        // sequentially in a suspend-friendly loop rather than from inside a non-
-        // suspend `sortedByDescending` lambda.
-        val weights = mutableMapOf<String, Int>()
-        for (chainId in chainIds) {
-            weights[chainId] = definitions.loadChainDefinition(chainId)
-                ?.flatten()
-                ?.maxOfOrNull { it.priority.weight }
-                ?: TaskPriority.NORMAL.weight
+        val weights = queue.getAllItems().distinct().associateWith { chainId ->
+            definitions.loadChainDefinition(chainId)?.flatten()?.maxOfOrNull { it.priority.weight }
         }
-        val sorted = chainIds.sortedByDescending { weights[it] ?: TaskPriority.NORMAL.weight }
-
-        // Only replace if order actually changed
-        if (sorted != chainIds) {
-            queue.replaceContents(sorted)
-            if (sorted.first() != chainIds.first()) {
-                Logger.d(LogTags.CHAIN, "Queue reordered by priority: ${sorted.take(3).joinToString()} ...")
-            }
+        queue.update { items ->
+            items.distinct().sortedByDescending { weights[it] ?: TaskPriority.NORMAL.weight }
         }
     }
 
@@ -495,6 +368,9 @@ internal class ChainQueueRepository(
         Logger.i(LogTags.CHAIN, "🔄 Atomic REPLACE transaction started for chain $chainId")
 
         try {
+            // Before the old chain is touched: with a full queue it stays as it is.
+            check(chainId in queue.getAllItems() || queue.getSize() < maxQueueSize) { "Queue size limit exceeded" }
+
             // Step 1: Mark as deleted (prevent concurrent execution)
             definitions.markChainAsDeleted(chainId)
 
@@ -516,8 +392,9 @@ internal class ChainQueueRepository(
             // caller. Cap drift causes downstream "Queue size limit exceeded" errors
             // that surface far from this site. The fix: acquire enqueueMutex here so
             // the check-then-act inside [enqueueChainInternal] is observed atomically.
+            // Not needed if the old chain is still waiting: its place now stands for the new one.
             enqueueMutex.withLock {
-                enqueueChainInternal(chainId)
+                if (chainId !in queue.getAllItems()) enqueueChainInternal(chainId)
             }
 
             // Step 5: Log successful transaction
@@ -548,6 +425,13 @@ internal class ChainQueueRepository(
             val line = "$json\n"
 
             val path = logFile.path ?: return
+
+            val attributes = io.fileManager.attributesOfItemAtPath(path, null)
+            val size = (attributes?.get(NSFileSize) as? NSNumber)?.longValue ?: 0L
+            if (size > MAX_TRANSACTION_LOG_BYTES) {
+                io.fileManager.removeItemAtPath("$path.1", null)
+                io.fileManager.moveItemAtPath(path, "$path.1", null)
+            }
 
             // Create if doesn't exist (outside coordinated block for efficiency)
             if (!io.fileManager.fileExistsAtPath(path)) {
@@ -637,7 +521,7 @@ internal class ChainQueueRepository(
     }
 
     private companion object {
-        /** Sentinel: counter not yet seeded from disk. */
-        private const val UNINITIALIZED_COUNTER = -1
+        /** Keep the REPLACE log below about twice this size. */
+        const val MAX_TRANSACTION_LOG_BYTES = 256L * 1024
     }
 }

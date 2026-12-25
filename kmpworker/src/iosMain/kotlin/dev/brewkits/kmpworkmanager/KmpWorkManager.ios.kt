@@ -24,6 +24,7 @@ import dev.brewkits.kmpworkmanager.workers.builtins.BackgroundDownloadStateStore
 import dev.brewkits.kmpworkmanager.workers.builtins.IosBackgroundUrlSessionManager
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.launch
+import platform.Foundation.NSURL
 
 /**
  * iOS service registry — the Koin-free replacement for the old `kmpWorkerModule()`.
@@ -39,16 +40,10 @@ internal class IosServiceRegistry(
     private val appGroupIdentifier: String? = null
 ) {
     /**
-     * Resolved once, shared by every store below. `null` (the default) keeps every store on
-     * its own default `IosFileStorage()` — unchanged from pre-3.4.0 behavior. When
-     * [appGroupIdentifier] is set, this is a single [IosFileStorage] rooted at the App
-     * Group's shared container, so a Widget/Share Extension using the same identifier can
-     * read the same files. Resolving eagerly (not `by lazy`) means a misconfigured App Group
-     * entitlement fails loudly at [initialize] time rather than silently on first task
-     * enqueue — see the KDoc on [KmpWorkManager.initialize]'s `appGroupIdentifier` param for
-     * what "misconfigured" means here.
+     * Resolved before anything else, so that a missing App Group entitlement fails at [KmpWorkManager.initialize]
+     * and not at the first enqueue. See the `appGroupIdentifier` parameter there.
      */
-    private val sharedFileStorage: IosFileStorage? = appGroupIdentifier?.let { identifier ->
+    private val appGroupContainer: NSURL? = appGroupIdentifier?.let { identifier ->
         val containerURL = platform.Foundation.NSFileManager.defaultManager
             .containerURLForSecurityApplicationGroupIdentifier(identifier)
         require(containerURL != null) {
@@ -65,9 +60,17 @@ internal class IosServiceRegistry(
             KmpWorkManager.initialize(appGroupIdentifier = ...).
             """.trimIndent()
         }
+        containerURL
+    }
+
+    /**
+     * The one storage that the scheduler, the executor and the dispatcher share. Progress is buffered in
+     * it: with an instance each, what the scheduler deletes could be written again by the executor.
+     */
+    private val fileStorage: IosFileStorage by lazy {
         createFileStorage(
             config = IosFileStorageConfig(diskSpaceBufferBytes = config.minFreeDiskSpaceBytes),
-            baseDirectory = containerURL
+            baseDirectory = appGroupContainer
         )
     }
 
@@ -76,44 +79,27 @@ internal class IosServiceRegistry(
     }
 
     val chainExecutor: ChainExecutor by lazy {
-        sharedFileStorage?.let {
-            ChainExecutor(
-                workerFactory = workerFactory,
-                onContinuationNeeded = {
-                    IosBackgroundTaskHandler.triggerChainExecutorReschedule(chainExecutor)
-                },
-                fileStorage = it
-            )
-        } ?: ChainExecutor(
+        ChainExecutor(
             workerFactory = workerFactory,
-            // Resolved lazily inside the callback, exactly as the Koin module's `get()` did.
-            // The lambda runs at continuation time, long after this initializer completes.
+            // Runs long after this initializer completes, so it can refer to the property.
             onContinuationNeeded = {
                 IosBackgroundTaskHandler.triggerChainExecutorReschedule(chainExecutor)
-            }
-        )
+            },
+            fileStorage = fileStorage
+        ).apply { ownsStorage = false }
     }
 
     val dynamicTaskDispatcher: DynamicTaskDispatcher by lazy {
-        sharedFileStorage?.let {
-            DynamicTaskDispatcher(singleTaskExecutor = singleTaskExecutor, fileStorage = it)
-        } ?: DynamicTaskDispatcher(singleTaskExecutor = singleTaskExecutor)
+        DynamicTaskDispatcher(singleTaskExecutor = singleTaskExecutor, fileStorage = fileStorage)
     }
 
     val backgroundTaskScheduler: BackgroundTaskScheduler by lazy {
-        sharedFileStorage?.let {
-            NativeTaskScheduler(
-                additionalPermittedTaskIds = additionalTaskIds,
-                diskSpaceBufferBytes = config.minFreeDiskSpaceBytes,
-                singleTaskExecutor = singleTaskExecutor,
-                chainExecutor = chainExecutor,
-                fileStorage = it
-            )
-        } ?: NativeTaskScheduler(
+        NativeTaskScheduler(
             additionalPermittedTaskIds = additionalTaskIds,
             diskSpaceBufferBytes = config.minFreeDiskSpaceBytes,
             singleTaskExecutor = singleTaskExecutor,
-            chainExecutor = chainExecutor
+            chainExecutor = chainExecutor,
+            fileStorage = fileStorage
         )
     }
 
@@ -201,8 +187,8 @@ object KmpWorkManager {
      *   `docs/IOS_APP_GROUP_STORAGE.md`.
      *
      *   **What this does NOT enable**: running the scheduler in more than one process at
-     *   once, or reading execution history. `ChainJobRegistry`, the progress-flush debounce
-     *   buffer, and the dynamic queue's size counters are all in-memory and process-local —
+     *   once, or reading execution history. `ChainJobRegistry` and the progress-flush debounce
+     *   buffer are in-memory and process-local —
      *   two processes both calling `KmpWorkManager.initialize(appGroupIdentifier = ...)`
      *   against the same container and both scheduling/dispatching work would race each other
      *   and can corrupt shared state (e.g. exceed `MAX_QUEUE_SIZE`, drop progress updates).

@@ -90,6 +90,9 @@ class ChainExecutor(
     internal val networkStateProvider: IosNetworkStateProvider = DefaultIosNetworkStateProvider()
 ) {
 
+    /** Whether [close] also closes [fileStorage]. Not if the scheduler and the dispatcher use it too. */
+    internal var ownsStorage = true
+
     // AtomicInt for lock-free isClosed check in synchronous close().
     // compareAndSet(0, 1) ensures only one caller wins the race, avoiding double-flush.
     private val closedFlag = AtomicInt(0)
@@ -660,7 +663,7 @@ class ChainExecutor(
             )
         }
 
-        Logger.i(LogTags.CHAIN, "Dequeued chain $chainId for execution (Remaining: ${fileStorage.getQueueSize()})")
+        Logger.i(LogTags.CHAIN, "Dequeued chain $chainId for execution")
 
         // 2. Execute the chain and return the result.
         // Guard against unexpected Throwable (OOM, assertion errors, etc.) to prevent silent
@@ -674,7 +677,7 @@ class ChainExecutor(
         } catch (e: Throwable) {
             Logger.e(LogTags.CHAIN, "💥 Unexpected error executing chain $chainId — re-enqueueing to prevent loss", e)
             try {
-                fileStorage.enqueueChain(chainId)
+                fileStorage.putBackChain(chainId)
                 Logger.i(LogTags.CHAIN, "Re-enqueued chain $chainId after unexpected error")
             } catch (re: Exception) {
                 Logger.e(LogTags.CHAIN, "Failed to re-enqueue chain $chainId: ${re.message}")
@@ -1061,7 +1064,7 @@ class ChainExecutor(
                                 // was a no-op and the definition+progress leaked on disk. The batch's
                                 // initialQueueSize snapshot prevents an immediate same-batch re-run.
                                 withContext(NonCancellable) {
-                                    fileStorage.enqueueChain(chainId)
+                                    fileStorage.putBackChain(chainId)
                                 }
                                 reEnqueuedForResumption = true
                                 Logger.i(
@@ -1126,7 +1129,7 @@ class ChainExecutor(
                         fileStorage.saveChainProgress(progress)
                     }
 
-                    fileStorage.enqueueChain(chainId)
+                    fileStorage.putBackChain(chainId)
                     reEnqueuedForResumption = true
                     Logger.i(
                         LogTags.CHAIN,
@@ -1173,7 +1176,7 @@ class ChainExecutor(
                 // Re-queue for resumption — the chain itself didn't fail; it was
                 // pre-empted by the batch wall clock.
                 withContext(NonCancellable) {
-                    fileStorage.enqueueChain(chainId)
+                    fileStorage.putBackChain(chainId)
                 }
                 reEnqueuedForResumption = true
                 historyStatus = ExecutionStatus.FAILURE
@@ -1194,7 +1197,7 @@ class ChainExecutor(
 
                 // Re-queue the chain for next execution
                 withContext(NonCancellable) {
-                    fileStorage.enqueueChain(chainId)
+                    fileStorage.putBackChain(chainId)
                 }
                 reEnqueuedForResumption = true
                 Logger.i(LogTags.CHAIN, "Re-queued chain $chainId for resumption")
@@ -1243,7 +1246,7 @@ class ChainExecutor(
             if (!reEnqueuedForResumption) {
                 withContext(NonCancellable) {
                     try {
-                        fileStorage.enqueueChain(chainId)
+                        fileStorage.putBackChain(chainId)
                         Logger.w(
                             LogTags.CHAIN,
                             "Chain $chainId was cancelled before step execution began — re-queued so it is not lost"
@@ -2002,8 +2005,7 @@ class ChainExecutor(
                 fileStorage.flushNow()
                 Logger.d(LogTags.CHAIN, "Progress buffer flushed during close")
             } finally {
-                // Close fileStorage to cancel its backgroundScope
-                fileStorage.close()
+                if (ownsStorage) fileStorage.close()
             }
 
             Logger.i(LogTags.CHAIN, "ChainExecutor closed successfully")

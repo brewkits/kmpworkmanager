@@ -407,7 +407,7 @@ RFC 3986 UserInfo bypass and multi-`@` authority attacks are both handled. DNS r
 - `QA_PersistenceResilienceTest` — 100-step chain killed at step 50, resumes at exactly step 50
 - `V236ChainExecutorTest` — time budget, shutdown propagation, batch loop correctness
 - `IosExecutionHistoryStoreTest` — save/get/clear, auto-pruning, all status variants
-- `AppendOnlyQueueTest` — CRC32 corruption detection, truncation recovery, concurrent access
+- `AppendOnlyQueueTest` — CRC32 corruption detection, recovery after a cut-off write, concurrent access
 - `SecurityValidatorTest` — SSRF, IPv6 compressed loopback, multi-`@` UserInfo bypass
 
 ### Testing your own code

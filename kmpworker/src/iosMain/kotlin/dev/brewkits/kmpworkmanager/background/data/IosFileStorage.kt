@@ -389,24 +389,6 @@ constructor(
         // so gating only the auto-launch costs no coverage. Production is unaffected.
         if (!dev.brewkits.kmpworkmanager.utils.IosTestEnvironment.isTestEnvironment) {
         backgroundScope.launch {
-            // NOTE: the queue-size counters are deliberately NOT eagerly initialized here.
-            //
-            // This background job runs on Dispatchers.Default and would otherwise race with
-            // enqueueTask, which is non-atomic across its disk write and its counter update:
-            // enqueueTask appends to the queue file FIRST, then decides whether to seed the
-            // counter from disk (when UNINITIALIZED) or incrementAndGet() (when already set).
-            // If this job read the queue size in that window — after the append but before
-            // enqueueTask updated the counter — it would seed the counter to the new disk
-            // size (already counting the appended item); enqueueTask would then take the
-            // "else" branch and increment again, double-counting that item (counter = N+1
-            // for N items on disk). getTasksQueueSize() then over-reports by one, and the
-            // dispatcher / FIFO / retry-cap assertions fail intermittently (observed as a
-            // flaky 5-test cluster on loaded CI runners, never locally).
-            //
-            // Eager initialization is redundant anyway: enqueueTask and getTasksQueueSize
-            // both lazily seed the counter from disk on first use when it is UNINITIALIZED,
-            // and dequeueTask is a no-op on the counter while UNINITIALIZED. Removing the
-            // only concurrent writer makes the counter math deterministic.
             cleanupOrphanedTaskMetadata()
             val hoursSinceLastMaintenance = maintenance.hoursSinceLastMaintenance()
 
@@ -435,6 +417,10 @@ constructor(
 
     /** Enqueue a single task ID onto the dynamic-task queue. */
     suspend fun enqueueTask(id: String) = chainQueue.enqueueTask(id)
+
+    internal suspend fun putBackChain(chainId: String) = chainQueue.putBackChain(chainId)
+
+    internal suspend fun putBackTask(id: String) = chainQueue.putBackTask(id)
 
     /** Dequeue the next dynamic task ID, or null when that queue is empty. */
     suspend fun dequeueTask(): String? = chainQueue.dequeueTask()

@@ -50,8 +50,8 @@ iOS's `BGTaskScheduler` normally requires every task ID to be hardcoded in `Info
 
 ### 1. The Append-Only Binary Queue
 - **Integrity**: Every record is prefixed with a CRC32 checksum.
-- **Resilience**: If the app is killed during a write, the system detects the corruption point and truncates the file to the last known-good state.
-- **O(1) Memory**: (v2.4.3) Powered by **Okio**. Peak RAM remains constant regardless of queue size.
+- **Resilience**: A write cut short by a kill is dropped, and a damaged record costs only itself; the records after it stay. Reordering writes a new file and swaps it in, so a crash leaves the old or the new queue, never part of one.
+- **Memory**: Only the position of each record is kept in RAM, not its content.
 
 ---
 

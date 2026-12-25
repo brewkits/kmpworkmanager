@@ -309,7 +309,7 @@ public class DynamicTaskDispatcher(
                             "(${nextRetryEarliestMs - currentTimeMs()}ms left) — deferring"
                     )
                     try {
-                        fileStorage.enqueueTask(taskId)
+                        fileStorage.putBackTask(taskId)
                     } catch (e: IllegalStateException) {
                         Logger.w(LogTags.SCHEDULER, "Dynamic task '$taskId' backoff re-queue skipped: ${e.message}")
                     }
@@ -344,7 +344,7 @@ public class DynamicTaskDispatcher(
                         periodic = false
                     )
                     try {
-                        fileStorage.enqueueTask(taskId)
+                        fileStorage.putBackTask(taskId)
                     } catch (e: IllegalStateException) {
                         Logger.w(LogTags.SCHEDULER, "Dynamic task '$taskId' constraint re-queue skipped: ${e.message}")
                     }
@@ -504,7 +504,7 @@ public class DynamicTaskDispatcher(
         fileStorage.saveTaskMetadata(taskId, updatedMeta, periodic = false)
 
         try {
-            fileStorage.enqueueTask(taskId)
+            fileStorage.putBackTask(taskId)
             Logger.i(
                 LogTags.SCHEDULER,
                 "Dynamic task '$taskId' re-enqueued for attempt $nextAttempt/$effectiveCap " +
