@@ -49,7 +49,7 @@ abstract class AlarmBootReceiver : BroadcastReceiver() {
         if (intent.action !in restoringActions) return
         Logger.i(LogTags.ALARM, "${intent.action}: checking for alarms to restore")
         NativeTaskScheduler.cleanupZombieInputFiles(context)
-        ExactAlarms.restore(context, getAlarmReceiverClass())
+        ExactAlarms.restore(context, AlarmStore.getFutureAlarms(context), getAlarmReceiverClass())
     }
 
     private companion object {

@@ -9,7 +9,7 @@ For developers who know WorkManager and now add iOS. The API is the same, the pr
 | When a task runs | Soon after its constraints are met | When iOS decides. Minutes, hours, or not at all for apps that are rarely opened |
 | How long | 10 minutes, longer with `isHeavyTask` | 25 seconds for a task, 20 for a task of a chain |
 | After a swipe from the recent apps | Goes on, on most devices | Nothing runs until the user opens the app |
-| After "Force stop" in the settings | Nothing runs until the user opens the app | – |
+| After "Force stop" in the settings | Nothing runs until the user opens the app. Alarms still to come are set again then | – |
 | Exact time | `AlarmManager` runs the worker | A notification. The worker does not run by itself |
 
 | Constraint | Android | iOS |

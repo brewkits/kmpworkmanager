@@ -61,7 +61,8 @@ import kotlin.test.assertTrue
 @Config(sdk = [33])
 class V352AndroidTasksTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val alarms get() = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms
+    private val alarmManager get() = shadowOf(context.getSystemService(AlarmManager::class.java))
+    private val alarms get() = alarmManager.scheduledAlarms
     private lateinit var scheduler: NativeTaskScheduler
 
     private val inputs = mutableListOf<String?>()
@@ -288,6 +289,12 @@ class V352AndroidTasksTest {
         assertEquals(1 to 0, waitingWork() to alarms.size)
     }
 
+    /** What AlarmManager does at a reboot and a force stop. [alarms] is a copy. */
+    private fun forgetAlarms() {
+        while (alarmManager.nextScheduledAlarm != null) Unit
+        assertEquals(0, alarms.size)
+    }
+
     /** What AlarmManager does when the time has come. */
     private fun fire(): List<Pair<String, String?>> {
         val received = mutableListOf<Pair<String, String?>>()
@@ -320,7 +327,7 @@ class V352AndroidTasksTest {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
         )) {
-            alarms.clear()
+            forgetAlarms()
             DefaultAlarmBootReceiver().onReceive(context, Intent(action))
             assertEquals(setOf("small" to "{}", "large" to large), fire().toSet(), action)
             val target = shadowOf(alarms.first().operation).savedIntent.component!!.className

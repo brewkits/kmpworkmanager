@@ -498,9 +498,19 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
 
         val receiverClass = getAlarmReceiverClass() ?: return ScheduleResult.REJECTED_OS_POLICY
 
+        val alarm = AlarmStore.AlarmMetadata(
+            id, trigger.atEpochMillis, workerClassName, inputJson, tags, receiverClass.name
+        )
+        return synchronized(ExactAlarms.lock) { replaceExactAlarm(alarm, receiverClass) }
+    }
+
+    private fun replaceExactAlarm(
+        alarm: AlarmStore.AlarmMetadata,
+        receiverClass: Class<out AlarmReceiver>
+    ): ScheduleResult {
         // Cancel any stale PendingIntent first (idempotency guard — handles divergence between
         // AlarmStore and AlarmManager state, e.g. after AlarmStore clear without AlarmManager cancel).
-        cancelAlarmManagerPendingIntent(id)
+        cancelAlarmManagerPendingIntent(alarm.id)
 
         // Save BEFORE arming, on purpose: the alarm can fire the instant it is set, and
         // AlarmReceiver/AlarmBootReceiver need the metadata to already be there. The cost of
@@ -510,9 +520,6 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         // throw straight out of the public enqueue() — a caller that reasonably expects a
         // ScheduleResult got a crash, and AlarmStore was left claiming an alarm AlarmManager
         // never accepted. See armExactAlarm for the rollback and why it catches broadly.
-        val alarm = AlarmStore.AlarmMetadata(
-            id, trigger.atEpochMillis, workerClassName, inputJson, tags, receiverClass.name
-        )
         AlarmStore.save(context, alarm)
         return armExactAlarm(alarm, receiverClass)
     }
@@ -822,7 +829,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
     }
 
     /** From AlarmManager as well: it would still go off if it were only removed from the store. */
-    private fun cancelAlarm(id: String) {
+    private fun cancelAlarm(id: String) = synchronized(ExactAlarms.lock) {
         AlarmStore.remove(context, id)
         cancelAlarmManagerPendingIntent(id)
     }

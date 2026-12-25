@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.work.Configuration
 import androidx.work.DelegatingWorkerFactory
 import androidx.work.WorkManager
+import dev.brewkits.kmpworkmanager.background.data.AlarmStore
+import dev.brewkits.kmpworkmanager.background.data.ExactAlarms
 import dev.brewkits.kmpworkmanager.background.data.KmpWorkerFactory
 import dev.brewkits.kmpworkmanager.background.data.NativeTaskScheduler
 import dev.brewkits.kmpworkmanager.background.domain.AndroidWorkerFactory
@@ -16,6 +18,9 @@ import dev.brewkits.kmpworkmanager.persistence.AndroidExecutionHistoryStore
 import dev.brewkits.kmpworkmanager.persistence.EventStore
 import dev.brewkits.kmpworkmanager.persistence.ExecutionHistoryStore
 import dev.brewkits.kmpworkmanager.utils.Logger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Android service registry — the Koin-free replacement for the private `koinApplication`
@@ -147,6 +152,12 @@ internal object KmpWorkManagerAndroid {
             // Files left behind when the app was killed between spilling the input and the
             // worker's finally block. Runs off the main thread.
             NativeTaskScheduler.cleanupZombieInputFiles(context)
+
+            // A force stop takes the alarms away without notice. This may be the start for an alarm that is
+            // due now and has its input in the store, so nothing may be removed from there.
+            CoroutineScope(Dispatchers.IO).launch {
+                ExactAlarms.restore(context, AlarmStore.all(context), fallback = null)
+            }
 
             Logger.i("KmpWorkManager", "✅ Initialized (no DI framework required)")
         }

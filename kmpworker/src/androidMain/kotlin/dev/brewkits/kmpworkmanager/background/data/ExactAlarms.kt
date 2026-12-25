@@ -10,8 +10,14 @@ import android.os.Build
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import dev.brewkits.kmpworkmanager.utils.Logger
 
-/** Hands the alarms from [AlarmStore] to AlarmManager, which forgets them at a reboot. */
+/** Hands the alarms from [AlarmStore] to AlarmManager, which forgets them at a reboot and a force stop. */
 internal object ExactAlarms {
+
+    /**
+     * Held while [AlarmStore] and AlarmManager are brought in line. Otherwise [restore] could set an alarm
+     * again that was cancelled or moved after it had read the list.
+     */
+    val lock = Any()
 
     private fun alarmManager(context: Context) = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
@@ -38,28 +44,45 @@ internal object ExactAlarms {
     }
 
     /**
-     * Sets the alarms that are still to come again. Does no harm to those that are set.
+     * Sets those of the [alarms] that are still to come again. Does no harm to those that are set.
      *
      * @param fallback for alarms stored by a version before 3.5.2, which did not store the receiver.
      */
     @Suppress("TooGenericExceptionCaught") // What is thrown depends on the device. The other alarms go on.
-    fun restore(context: Context, fallback: Class<out AlarmReceiver>?) {
+    fun restore(
+        context: Context,
+        alarms: List<AlarmStore.AlarmMetadata>,
+        fallback: Class<out AlarmReceiver>?
+    ) {
+        if (alarms.isEmpty()) return
         if (!canSchedule(context)) {
             Logger.w(LogTags.ALARM, "SCHEDULE_EXACT_ALARM is not granted. Alarms are restored once it is.")
             return
         }
-        for (alarm in AlarmStore.getFutureAlarms(context)) {
+        for (alarm in alarms) {
             try {
                 val receiverClass = alarm.receiverClassName
                     ?.let { Class.forName(it).asSubclass(AlarmReceiver::class.java) }
                     ?: fallback
                     ?: continue
-                arm(context, alarm, receiverClass)
-                Logger.i(LogTags.ALARM, "Restored alarm '${alarm.id}', due at ${alarm.atEpochMillis}")
+                if (armIfStillWanted(context, alarm, receiverClass)) {
+                    enableRestoring(context)
+                    Logger.i(LogTags.ALARM, "Restored alarm '${alarm.id}', due at ${alarm.atEpochMillis}")
+                }
             } catch (e: Exception) {
                 Logger.e(LogTags.ALARM, "Failed to restore alarm '${alarm.id}'", e)
             }
         }
+    }
+
+    private fun armIfStillWanted(
+        context: Context,
+        alarm: AlarmStore.AlarmMetadata,
+        receiverClass: Class<out AlarmReceiver>
+    ): Boolean = synchronized(lock) {
+        val isWanted = alarm.atEpochMillis > System.currentTimeMillis() && AlarmStore.find(context, alarm.id) == alarm
+        if (isWanted) arm(context, alarm, receiverClass)
+        isWanted
     }
 
     /** The receiver starts the app at every boot, so it is off until the app uses exact alarms. */
@@ -70,8 +93,10 @@ internal object ExactAlarms {
             val isEnabled = context.packageManager.getComponentEnabledSetting(receiver) ==
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             if (isEnabled) return
+            // Android writes the setting to disk only seconds later, and a crash of the device would undo it.
+            val writeNow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) PackageManager.SYNCHRONOUS else 0
             context.packageManager.setComponentEnabledSetting(
-                receiver, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP
+                receiver, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP or writeNow
             )
         } catch (e: Exception) {
             Logger.w(LogTags.ALARM, "Alarms will not be restored after a reboot: ${e.message}")
