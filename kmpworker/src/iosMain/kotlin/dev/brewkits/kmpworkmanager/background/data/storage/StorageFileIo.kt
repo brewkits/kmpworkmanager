@@ -176,10 +176,9 @@ internal class StorageFileIo(
      * the transaction log) carries the same risk, so the fix applies here unconditionally
      * rather than only to the queue.
      *
-     * Falls back to a direct (non-atomic) write if the target does not exist yet — there
-     * is nothing to atomically replace on a first write — or in test mode, matching this
-     * function's prior `atomically = !isTestMode` behavior (tests intentionally trade
-     * atomicity for speed).
+     * `writeToFile` is used if the target does not exist yet, as there is nothing to replace, and in
+     * test mode, where it is faster. It is atomic too: a reader that sees half a file takes it for damaged
+     * and deletes it.
      */
     fun writeStringToFile(url: NSURL, content: String) {
         // Log instead of silent return — caller assumes write succeeded
@@ -198,7 +197,7 @@ internal class StorageFileIo(
                 val errorPtr = alloc<ObjCObjectVar<NSError?>>()
                 val success = nsString.writeToFile(
                     path,
-                    atomically = !isTestMode,
+                    atomically = true,
                     encoding = NSUTF8StringEncoding,
                     error = errorPtr.ptr
                 )

@@ -351,14 +351,14 @@ tasks, it is refused (`REJECTED_OS_POLICY`).
 ## Testing
 
 ```
-1,670 tests across 8 source sets
+1,671 tests across 8 source sets
 ```
 
 | Source set | Tests | Runs on |
 |---|---:|---|
 | `kmpworker` commonTest | 490 | all platforms |
 | `kmpworker` iosTest | 707 | iOS simulator |
-| `kmpworker` androidUnitTest | 210 | JVM (Robolectric) |
+| `kmpworker` androidUnitTest | 211 | JVM (Robolectric) |
 | `kmpworker` androidInstrumentedTest | 76 (9 are diagnostics — see below) | device / emulator |
 | `kmpworker-http` commonTest | 129 | all platforms |
 | `kmpworker-http` iosTest | 15 | iOS simulator (3 of them opt-in, network) |
