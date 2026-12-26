@@ -55,6 +55,7 @@ commit_parsers = [
     { message = "^chore\\(release\\)|^release", skip = true },
     { message = "^chore", skip = true },
     { message = "^ci", skip = true },
+    { message = "^merge", skip = true },
     { message = "^style", skip = true },
     { message = "^build", skip = true },
 ]

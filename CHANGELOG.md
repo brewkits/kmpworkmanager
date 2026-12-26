@@ -46,15 +46,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Exact alarms are set again after a force stop ([`9217cdb`](https://github.com/brewkits/kmpworkmanager/commit/9217cdb6c078e60208095a44f99cdf1aa659ce38))
 - HttpWorkerRegistry creates the parallel download and upload workers ([`dd979b3`](https://github.com/brewkits/kmpworkmanager/commit/dd979b3a4a5aca6bc2d08eb69d17c39eb7982bd3))
 - Parallel transfers, background download and expedited cards work ([`8bc3cf8`](https://github.com/brewkits/kmpworkmanager/commit/8bc3cf8b5542c5c1ed393bfe366e067a3359ace7))
+- Heavy tasks no longer crash the app after 6 hours on Android 15; they are stopped and tried again later ([`44fdff7`](https://github.com/brewkits/kmpworkmanager/commit/44fdff7))
 - WorkManager 2.10.5, apps need compileSdk 35 or later ([`d56014b`](https://github.com/brewkits/kmpworkmanager/commit/d56014b49ec94655f3c8a23206c4a9e8ac211382))
 
 ### Tests
 
 - Files are written atomically in test mode too ([`7024e85`](https://github.com/brewkits/kmpworkmanager/commit/7024e8545092f92ae39dfc8715a5780f68f11341))
 
-### merge
-
-- 3.5.1 and 3.5.2 fixes (#109-#129) ([`498c57c`](https://github.com/brewkits/kmpworkmanager/commit/498c57cba8c6257e2ea5b79c9fbc4dd99fab2ed1))
 
 ## [3.5.0] - 2026-09-10
 
