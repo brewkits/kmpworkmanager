@@ -94,11 +94,11 @@ internal object BackgroundDownloadStateStore {
         val transferType: TransferType = TransferType.DOWNLOAD,
         /** Source file path for an upload; unused (null) for a download. */
         val sourcePath: String? = null,
-        /** The host had TLS pins when this transfer was enqueued. `false` before 3.5.1. */
+        /** The host had TLS pins when this transfer was enqueued. `false` before 3.5.2. */
         // LIFECYCLE: fixed at enqueue, never updated; dies with the entry. It records what the
         //            transfer was promised, so changing pins later must not rewrite it.
         val pinned: Boolean = false,
-        /** App Group of the session, to create it again the same way after a relaunch. `null` before 3.5.1. */
+        /** App Group of the session, to create it again the same way after a relaunch. `null` before 3.5.2. */
         // LIFECYCLE: fixed at enqueue, never updated; dies with the entry.
         val sharedContainerIdentifier: String? = null,
     ) {

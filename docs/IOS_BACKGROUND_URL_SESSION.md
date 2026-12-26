@@ -79,6 +79,18 @@ scheduler.beginWith(
 ).enqueue(id = "raw-${photo.id}")
 ```
 
+Your `IosWorkerFactory` has to create the worker. `HttpWorkerRegistry` and `BuiltinWorkerRegistry` do
+not, because it exists on iOS only. It is a `Worker`, so wrap it in an `IosWorker`, as the demo's
+`WorkerAdapter` does:
+
+```kotlin
+"IosBackgroundDownloadWorker" -> object : IosWorker {
+    private val worker = IosBackgroundDownloadWorker()
+    override suspend fun doWork(input: String?, env: WorkerEnvironment) = worker.doWork(input, env)
+    override fun close() = worker.close()
+}
+```
+
 `sessionIdentifier` should be a stable reverse-DNS string. Reusing the same identifier
 across app launches lets iOS reconnect to the existing session and deliver any pending
 events that fired while the app was dead.
@@ -93,7 +105,7 @@ actually appears on disk:
 TaskEventBus.events
     .filter { it.taskName == "IosBackgroundDownloadWorker" }
     .collect { event ->
-        if (event.success) { // the server answered 2xx; before 3.5.1 any answer counted
+        if (event.success) { // the server answered 2xx; before 3.5.2 any answer counted
             // event.message includes the resolved savePath
         } else {
             // Reschedule, surface to the user, etc.
@@ -142,13 +154,13 @@ configures the underlying `NSURLSessionConfiguration` so a Share/Widget Extensio
 same App Group can also observe or initiate transfers on that session.
 
 **It does not share the library's record of those transfers.** That follows
-`KmpWorkManager.initialize(appGroupIdentifier = ...)` instead (v3.5.1+): with it set, the state
+`KmpWorkManager.initialize(appGroupIdentifier = ...)` instead (v3.5.2+): with it set, the state
 file moves into the App Group container, including entries for transfers already in flight, and
 later launches find it there even before `initialize` runs. Without it, the file stays in the
 main app's Application Support directory. See
 [`docs/IOS_APP_GROUP_STORAGE.md`](./IOS_APP_GROUP_STORAGE.md).
 
-## TLS pinning (v3.5.1+)
+## TLS pinning (v3.5.2+)
 
 Pins set with `HttpClientProvider.configurePinning()` (from `kmpworkmanager-http`) also apply to
 background downloads and uploads. A pinned transfer whose server presents an unexpected key is
@@ -170,7 +182,7 @@ Without `kmpworkmanager-http`, implement `IosServerTrustGate` and assign it to
 | Per-task timeout | The library forwards `timeoutMs` to `NSURLRequest.setTimeoutInterval`. The system daemon may extend it on its own retry path; treat it as a lower bound. |
 | Foreground / background priority | When the app is foreground, the system runs the session at normal priority. When background, the daemon applies its own throttling. |
 | File destination | Completed downloads land at the configured `savePath` via `NSFileManager.moveItemAtURL`. Any pre-existing file is removed first. |
-| Authentication challenges | TLS pins set with `HttpClientProvider.configurePinning()` apply (v3.5.1+) — see [TLS pinning](#tls-pinning-v351). Every other challenge gets the system's default handling, so Basic / Digest credentials still have to go in `headers`. |
+| Authentication challenges | TLS pins set with `HttpClientProvider.configurePinning()` apply (v3.5.2+) — see [TLS pinning](#tls-pinning-v352). Every other challenge gets the system's default handling, so Basic / Digest credentials still have to go in `headers`. |
 
 ## Operational checklist
 

@@ -24,6 +24,10 @@ class IosWorkerFactory : IosWorkerFactory {
             dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.BATCH_UPLOAD_WORKER -> BatchUploadWorker()
             dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.ANALYTICS_WORKER -> AnalyticsWorker()
 
+            // Lives in the core module's iosMain, so neither registry can create it.
+            dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.IOS_BACKGROUND_DOWNLOAD_WORKER ->
+                WorkerAdapter(dev.brewkits.kmpworkmanager.workers.builtins.IosBackgroundDownloadWorker())
+
             else -> {
                 // Try the Ktor HTTP workers (kmpworker-http) then the core built-ins.
                 val builtinWorker = HttpWorkerRegistry.createWorker(workerClassName)

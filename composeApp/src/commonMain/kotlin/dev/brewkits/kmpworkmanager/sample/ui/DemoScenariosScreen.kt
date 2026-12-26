@@ -1094,7 +1094,7 @@ fun DemoScenariosScreen(scheduler: BackgroundTaskScheduler) {
 
                 DemoCard(
                     title = "Background URLSession Download (iOS)",
-                    description = "Survives full app termination — managed by the iOS system daemon, not BGTaskScheduler's ~30s budget. No-op on Android (ordinary HttpDownloadWorker already survives process death via WorkManager)",
+                    description = "iOS only. Survives full app termination — managed by the iOS system daemon, not BGTaskScheduler's ~30s budget. On Android the worker does not exist and the task fails as unknown (HttpDownloadWorker already survives process death via WorkManager)",
                     icon = Icons.Default.CloudDownload,
                     enabled = !isScheduling,
                     onClick = {
@@ -1250,20 +1250,23 @@ fun DemoScenariosScreen(scheduler: BackgroundTaskScheduler) {
                 // Fix #1: WorkManager 2.10.0+ compatibility
                 DemoCard(
                     title = "Fix #1: WorkManager 2.10.0+ Compat",
-                    description = "OneTime expedited task now works with WorkManager 2.10.0+. " +
-                        "Previously crashed with IllegalStateException: Not implemented (getForegroundInfo).",
+                    description = "Expedited task now works with WorkManager 2.10.0+. " +
+                        "Previously crashed with IllegalStateException: Not implemented (getForegroundInfo). " +
+                        "Only a chain step with HIGH or CRITICAL priority and no delay is expedited.",
                     icon = Icons.Default.CheckCircle,
                     enabled = !isScheduling,
                     onClick = {
                         runTask("Fix1: Expedited task (WorkManager 2.10.0+ compat)") {
-                            scheduleTask("✅ Fix #1: Expedited task scheduled — no crash on WorkManager 2.10.0+") {
-                                scheduler.enqueue(
-                                    id = "v233-fix1-expedited",
-                                    trigger = TaskTrigger.OneTime(initialDelayMs = 2.seconds.inWholeMilliseconds),
+                            scheduler.beginWith(
+                                TaskRequest(
                                     workerClassName = dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.SYNC_WORKER,
-                                    constraints = Constraints(isHeavyTask = false)
+                                    priority = dev.brewkits.kmpworkmanager.background.domain.TaskPriority.HIGH
                                 )
-                            }
+                            ).withId("v233-fix1-expedited", policy = ExistingPolicy.REPLACE).enqueue()
+                            snackbarHostState.showSnackbar(
+                                message = "✅ Fix #1: Expedited task scheduled — no crash on WorkManager 2.10.0+",
+                                duration = SnackbarDuration.Short
+                            )
                         }
                     }
                 )
@@ -1359,24 +1362,29 @@ fun DemoScenariosScreen(scheduler: BackgroundTaskScheduler) {
                 // AND-3: REQUIRE_BATTERY_NOT_LOW — non-expedited fallback
                 DemoCard(
                     title = "Fix AND-3: Battery-Low Constraint (No Crash)",
-                    description = "Task with BatteryOkay (→ REQUIRE_BATTERY_NOT_LOW) is now correctly " +
+                    description = "A HIGH-priority step with REQUIRE_BATTERY_NOT_LOW is now correctly " +
                         "excluded from expedited mode on Android. " +
                         "Before fix: WorkManager threw IllegalArgumentException when isHeavyTask=false.",
                     icon = Icons.Default.BatteryFull,
                     enabled = !isScheduling,
                     onClick = {
                         runTask("Fix AND-3: Battery-Low Constraint") {
-                            // BatteryOkay is the legacy trigger that maps to REQUIRE_BATTERY_NOT_LOW.
-                            // With Fix AND-3, this task correctly falls back to non-expedited mode
-                            // instead of crashing with IllegalArgumentException.
-                            @Suppress("DEPRECATION")
-                            scheduleTask("Fix AND-3: BatteryOkay task scheduled (non-expedited fallback — no crash)") {
-                                scheduler.enqueue(
-                                    id = "v236-and3-battery-not-low",
-                                    trigger = TaskTrigger.OneTime(), constraints = Constraints(systemConstraints = setOf(dev.brewkits.kmpworkmanager.background.domain.SystemConstraint.REQUIRE_BATTERY_NOT_LOW)),
-                                    workerClassName = dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.CLEANUP_WORKER
+                            // HIGH priority with no delay would be expedited, but expedited work
+                            // does not support REQUIRE_BATTERY_NOT_LOW, so the task must fall back
+                            // to ordinary work instead of crashing with IllegalArgumentException.
+                            scheduler.beginWith(
+                                TaskRequest(
+                                    workerClassName = dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.CLEANUP_WORKER,
+                                    constraints = Constraints(
+                                        systemConstraints = setOf(dev.brewkits.kmpworkmanager.background.domain.SystemConstraint.REQUIRE_BATTERY_NOT_LOW)
+                                    ),
+                                    priority = dev.brewkits.kmpworkmanager.background.domain.TaskPriority.HIGH
                                 )
-                            }
+                            ).withId("v236-and3-battery-not-low", policy = ExistingPolicy.REPLACE).enqueue()
+                            snackbarHostState.showSnackbar(
+                                message = "Fix AND-3: task scheduled (non-expedited fallback — no crash)",
+                                duration = SnackbarDuration.Short
+                            )
                         }
                     }
                 )

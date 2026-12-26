@@ -4,6 +4,8 @@ import dev.brewkits.kmpworkmanager.workers.builtins.HttpDownloadWorker
 import dev.brewkits.kmpworkmanager.workers.builtins.HttpRequestWorker
 import dev.brewkits.kmpworkmanager.workers.builtins.HttpSyncWorker
 import dev.brewkits.kmpworkmanager.workers.builtins.HttpUploadWorker
+import dev.brewkits.kmpworkmanager.workers.builtins.ParallelHttpDownloadWorker
+import dev.brewkits.kmpworkmanager.workers.builtins.ParallelHttpUploadWorker
 import kotlin.test.Test
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -24,6 +26,8 @@ class HttpWorkerRegistryTest {
         "HttpSyncWorker",
         "HttpDownloadWorker",
         "HttpUploadWorker",
+        "ParallelHttpDownloadWorker",
+        "ParallelHttpUploadWorker",
     )
 
     @Test
@@ -32,6 +36,8 @@ class HttpWorkerRegistryTest {
         assertTrue(HttpWorkerRegistry.createWorker("HttpSyncWorker") is HttpSyncWorker)
         assertTrue(HttpWorkerRegistry.createWorker("HttpDownloadWorker") is HttpDownloadWorker)
         assertTrue(HttpWorkerRegistry.createWorker("HttpUploadWorker") is HttpUploadWorker)
+        assertTrue(HttpWorkerRegistry.createWorker("ParallelHttpDownloadWorker") is ParallelHttpDownloadWorker)
+        assertTrue(HttpWorkerRegistry.createWorker("ParallelHttpUploadWorker") is ParallelHttpUploadWorker)
     }
 
     @Test

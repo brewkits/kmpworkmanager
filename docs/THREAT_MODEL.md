@@ -1,7 +1,7 @@
 # Threat model
 
 What the library defends against, what it leaves to the host app, and which test proves each
-claim. Written against v3.5.1. Policy and vulnerability reporting: [SECURITY.md](./SECURITY.md).
+claim. Written against v3.5.2. Policy and vulnerability reporting: [SECURITY.md](./SECURITY.md).
 
 **Trusted:** the host app's own code, including its workers, and the operating system.
 **Not trusted:** the network, HTTP servers and their redirects, and any URL, file path, task id
@@ -43,7 +43,7 @@ out of scope: both can read and change everything the app can.
 
 | STRIDE | Threat | Status | Test |
 |---|---|---|---|
-| Spoofing | A server with a certificate from a compromised or rogue CA | Optional: `HttpClientProvider.configurePinning()`, in addition to normal validation. Since 3.5.1 it covers background transfers | `TlsPinningTest`, `TlsPinningSpkiTest`, `V351BackgroundTrustGateTest` |
+| Spoofing | A server with a certificate from a compromised or rogue CA | Optional: `HttpClientProvider.configurePinning()`, in addition to normal validation. Since 3.5.2 it covers background transfers | `TlsPinningTest`, `TlsPinningSpkiTest`, `V351BackgroundTrustGateTest` |
 | Spoofing | A pinned background transfer continues after a relaunch without pins | Defended: rejected | `V351BackgroundTrustGateTest` |
 | Tampering | Requests altered on the way, or forged | Optional: `hmacSigning`. File uploads cannot sign the body, so there the signature covers the URL only | `HmacRequestSigningTest`, `V351RequestAuthTest` |
 | Tampering | A captured signed request is sent again | **Server's job:** set `includeTimestamp` and reject old timestamps there | — |

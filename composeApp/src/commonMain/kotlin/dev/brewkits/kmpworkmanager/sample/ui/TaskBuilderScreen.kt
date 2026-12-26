@@ -283,7 +283,7 @@ fun TaskBuilderScreen(scheduler: BackgroundTaskScheduler) {
                                 var sysConstraints = emptySet<dev.brewkits.kmpworkmanager.background.domain.SystemConstraint>()
                                 val trigger = when (triggerType) {
                                     TriggerType.ONE_TIME -> TaskTrigger.OneTime(initialDelayMs = delayMs)
-                                    TriggerType.PERIODIC -> TaskTrigger.Periodic(intervalMs = delayMs)
+                                    TriggerType.PERIODIC -> TaskTrigger.Periodic(intervalMs = maxOf(delayMs, TaskTrigger.Periodic.MIN_INTERVAL_MS))
                                     TriggerType.BATTERY_OK -> {
                                         sysConstraints = sysConstraints + dev.brewkits.kmpworkmanager.background.domain.SystemConstraint.REQUIRE_BATTERY_NOT_LOW
                                         TaskTrigger.OneTime()

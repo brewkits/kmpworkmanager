@@ -189,7 +189,7 @@ url = "http://api.com/login" // ⚠️ Unencrypted
 ./gradlew dependencyCheckAnalyze
 
 # Keep KMP WorkManager updated
-implementation("dev.brewkits:kmpworkmanager:3.5.1") // ✅ Latest
+implementation("dev.brewkits:kmpworkmanager:3.5.2") // ✅ Latest
 ```
 
 **DON'T:**
@@ -375,7 +375,7 @@ and flagged 1 as unverified:
 | Raw URL (with query string) written into persisted execution history | `HttpSyncWorker.kt` | Now uses `SecurityValidator.sanitizedURL()` before persisting, matching `HttpRequestWorker`. |
 | No response-size cap on parallel/chunked downloads | `ParallelHttpDownloadWorker.kt` | Added the same `effectiveMaxBytes` check used by `HttpDownloadWorker` to both the chunked and sequential-fallback code paths. |
 
-**Checked in v3.5.1 — not a gap:** Ktor's Darwin engine (read at 3.1.1) refuses every redirect at
+**Checked for v3.5.2 — not a gap:** Ktor's Darwin engine (read at 3.1.1) refuses every redirect at
 the `NSURLSession` level, so the interceptor sees each one. The question as recorded in v3.4.0:
 whether the iOS Darwin/NSURLSession engine layer independently
 follows a redirect before Ktor's own `followRedirects = false` + `installSecureRedirectFollowing()`
