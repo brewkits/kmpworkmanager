@@ -77,36 +77,56 @@ internal class ChainDefinitionStore(
     }
 
     /**
-     * Adds [steps] to the end of the chain. Reading and writing are one step for other processes, and for
-     * [cancel], which cannot wait for a coroutine lock.
+     * Adds [steps] to the end of the chain, or saves them as a new one. Reading and writing are one step for
+     * other processes, and for [cancel], which cannot wait for a coroutine lock.
      */
-    @Suppress("TooGenericExceptionCaught") // Any decode failure: the definition must not be overwritten.
     suspend fun appendToChainDefinition(id: String, steps: List<List<TaskRequest>>): AppendResult {
-        val chainFile = chainsDir().safeAppend("${id.encodeAsPathComponent()}.json")
+        val chainFile = chainFile(id)
         return io.coordinatedSuspend(chainFile, write = true) { safeUrl ->
             synchronized(definitionLock) {
-                if (!chainExists(id)) return@synchronized AppendResult.NO_CHAIN
-                val saved = try {
-                    io.readStringFromFile(safeUrl)
-                        ?.let { persistenceJson.decodeFromString<List<List<TaskRequest>>>(it) }
-                } catch (e: Exception) {
-                    Logger.e(LogTags.CHAIN, "Cannot read chain $id", e)
-                    null
-                } ?: return@synchronized AppendResult.UNREADABLE
-                val json = encodeChecked(id, saved + steps)
-                io.writeStringToFile(safeUrl, json)
-                AppendResult.APPENDED
+                val isNew = !chainExists(id)
+                val saved = if (isNew) emptyList() else readSteps(id, safeUrl)
+                if (saved == null) return@synchronized AppendResult.UNREADABLE
+                io.writeStringToFile(safeUrl, encodeChecked(id, saved + steps))
+                if (isNew) AppendResult.CREATED else AppendResult.APPENDED
+            }
+        }
+    }
+
+    /**
+     * Deletes the definition of a chain that has run its [stepCount] steps, unless more were appended. One
+     * step for other processes too, so that no append falls between the check and the deletion.
+     */
+    suspend fun endChainDefinition(id: String, stepCount: Int): EndResult {
+        val chainFile = chainFile(id)
+        return io.coordinatedSuspend(chainFile, write = true) { safeUrl ->
+            synchronized(definitionLock) {
+                if (!chainExists(id)) return@synchronized EndResult.ENDED
+                val saved = readSteps(id, safeUrl) ?: return@synchronized EndResult.UNREADABLE
+                if (saved.size > stepCount) return@synchronized EndResult.GROWN
+                io.deleteFile(chainFile)
+                EndResult.ENDED
             }
         }
     }
 
     /** Deletes the definition and leaves the marker, so that no run of the chain starts anew. */
-    fun cancel(id: String) = synchronized(definitionLock) {
-        if (chainExists(id)) {
-            // For an executor that is about to load the chain.
-            markChainAsDeleted(id)
-            deleteChainDefinition(id)
-        }
+    fun cancel(id: String) {
+        if (!chainExists(id)) return
+        // For an executor that is about to load the chain. Coordinated, so not under the lock.
+        markChainAsDeleted(id)
+        synchronized(definitionLock) { io.deleteFile(chainFile(id)) }
+    }
+
+    private fun chainFile(id: String) = chainsDir().safeAppend("${id.encodeAsPathComponent()}.json")
+
+    /** `null` if the definition cannot be read. It must then not be overwritten or deleted. */
+    @Suppress("TooGenericExceptionCaught") // Any decode failure.
+    private fun readSteps(id: String, url: NSURL): List<List<TaskRequest>>? = try {
+        io.readStringFromFile(url)?.let { persistenceJson.decodeFromString<List<List<TaskRequest>>>(it) }
+    } catch (e: Exception) {
+        Logger.e(LogTags.CHAIN, "Cannot read chain $id", e)
+        null
     }
 
     /** The definition as it is written to disk. Refuses one over the size limit. */
@@ -310,7 +330,12 @@ internal class ChainDefinitionStore(
 
 }
 
-internal enum class AppendResult { APPENDED, NO_CHAIN, UNREADABLE }
+internal enum class AppendResult { APPENDED, CREATED, UNREADABLE }
 
-/** For all instances: they share the files. Held only for a read and a write. */
+internal enum class EndResult { ENDED, GROWN, UNREADABLE }
+
+/**
+ * For all instances: they share the files. Never make a coordinated file operation while holding it:
+ * [ChainDefinitionStore.appendToChainDefinition] takes it inside one.
+ */
 private val definitionLock = SynchronizedObject()

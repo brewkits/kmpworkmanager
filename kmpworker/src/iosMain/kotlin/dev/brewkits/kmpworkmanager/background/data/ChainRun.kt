@@ -2,6 +2,7 @@ package dev.brewkits.kmpworkmanager.background.data
 
 import dev.brewkits.kmpworkmanager.KmpWorkManagerRuntime
 import dev.brewkits.kmpworkmanager.background.data.ChainExecutor.NextChainResult
+import dev.brewkits.kmpworkmanager.background.data.storage.EndResult
 import dev.brewkits.kmpworkmanager.background.domain.ChainInputMerger
 import dev.brewkits.kmpworkmanager.background.domain.ExecutionRecord
 import dev.brewkits.kmpworkmanager.background.domain.ExecutionStatus
@@ -232,13 +233,15 @@ internal class ChainRun(
     /** Ends the chain, or returns `null` if steps were appended since it was last read. */
     private suspend fun completed(): Result? = withContext(NonCancellable) {
         lock.withLock {
-            val latest = storage.loadChainDefinition(chainId)
-            if (latest != null && latest.size > steps.size) return@withContext null
-            // Not readable: ending it now would lose what may have been appended.
-            if (latest == null && storage.chainExists(chainId)) {
-                return@withContext Result(NextChainResult.SKIPPED, runAgain = true)
+            when (storage.endChainDefinition(chainId, steps.size)) {
+                EndResult.GROWN -> return@withContext null
+                // Ending it now would lose what may have been appended.
+                EndResult.UNREADABLE -> return@withContext Result(NextChainResult.SKIPPED, runAgain = true)
+                EndResult.ENDED -> {
+                    isStarted = false
+                    storage.deleteChainProgress(chainId)
+                }
             }
-            discardLocked()
         }
         Logger.i(LogTags.CHAIN, "Chain $chainId completed all ${steps.size} steps")
         KmpWorkManagerRuntime.notifyChainCompleted(

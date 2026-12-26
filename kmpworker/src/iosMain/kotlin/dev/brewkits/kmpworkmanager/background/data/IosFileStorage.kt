@@ -1,6 +1,7 @@
 package dev.brewkits.kmpworkmanager.background.data
 
 import dev.brewkits.kmpworkmanager.background.data.storage.AppendResult
+import dev.brewkits.kmpworkmanager.background.data.storage.EndResult
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainDefinitionStore
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainQueueRepository
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainWake
@@ -500,6 +501,9 @@ constructor(
 
     internal suspend fun appendToChainDefinition(id: String, steps: List<List<TaskRequest>>): AppendResult =
         chainDefinitionStore.appendToChainDefinition(id, steps)
+
+    internal suspend fun endChainDefinition(id: String, stepCount: Int): EndResult =
+        chainDefinitionStore.endChainDefinition(id, stepCount)
 
     /** Deletes the definition of a cancelled chain and marks it as deleted. */
     internal fun cancelChainDefinition(id: String) = chainDefinitionStore.cancel(id)

@@ -1266,16 +1266,15 @@ public class NativeTaskScheduler(
                 "Cannot append to chain $chainId: it is quarantined and would never run. Replace or cancel it."
             }
         }
+        if (!fileStorage.chainExists(chainId)) {
+            // Nothing of an earlier chain with this id may count for the new one.
+            fileStorage.clearDeletedMarker(chainId)
+            fileStorage.deleteChainProgress(chainId)
+        }
         when (fileStorage.appendToChainDefinition(chainId, steps)) {
             AppendResult.APPENDED -> if (!fileStorage.isChainPending(chainId)) fileStorage.putBackChain(chainId)
+            AppendResult.CREATED -> fileStorage.enqueueChainIfAbsent(chainId)
             AppendResult.UNREADABLE -> error("Cannot append to chain $chainId: it cannot be read now")
-            AppendResult.NO_CHAIN -> {
-                // Nothing of an earlier chain with this id may count for the new one.
-                fileStorage.clearDeletedMarker(chainId)
-                fileStorage.deleteChainProgress(chainId)
-                fileStorage.saveChainDefinition(chainId, steps)
-                fileStorage.enqueueChainIfAbsent(chainId)
-            }
         }
         submitChainExecutor()
     }
