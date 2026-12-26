@@ -41,8 +41,8 @@ import kotlinx.serialization.Transient
  *   Cleared for a step once that step is marked fully completed.
  * @property lastFailedStep Index of the step that last failed, if any
  * @property lastError Error message from the last failed task, if any
- * @property retryCount Number of times this chain has been retried due to task failures
- * @property maxRetries Whole-chain attempt budget before abandoning. Derived from the chain
+ * @property retryCount Number of failed attempts at the current step. Back to 0 when a step completes.
+ * @property maxRetries Attempt budget of each step before the chain is abandoned. Derived from the chain
  *   tasks' [Constraints.maxRetries] (`N` → `N + 1` attempts); defaults to [DEFAULT_MAX_RETRIES]
  *   when no task sets it explicitly.
  * @property crashAttemptCount Number of BGTask invocations that started executing this
@@ -77,12 +77,16 @@ import kotlinx.serialization.Transient
 data class ChainProgress(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val chainId: String,
+    // LIFECYCLE: set at the first attempt, raised when steps were appended (ExistingPolicy.APPEND).
     val totalSteps: Int,
     val completedSteps: List<Int> = emptyList(),
     val completedTasksInSteps: Map<Int, List<Int>> = emptyMap(),
     val lastFailedStep: Int? = null,
     val lastError: String? = null,
+    // LIFECYCLE: counts the failed attempts at the current step. Back to 0 when a step completes, so that a
+    //            chain that steps are appended to does not use up its attempts over its whole life.
     val retryCount: Int = 0,
+    // LIFECYCLE: set at the first attempt, raised when the chain has grown and a new step asks for more.
     val maxRetries: Int = DEFAULT_MAX_RETRIES,
     val crashAttemptCount: Int = 0,
     val stepRetryCounts: Map<Int, Int> = emptyMap(),
@@ -188,7 +192,9 @@ data class ChainProgress(
             // windows, this invocation finished a step, so the chain is not crash-looping.
             // A chain that genuinely dies inside the same step still never reaches here, so
             // the poison-pill guard keeps its teeth. See the crashAttemptCount KDoc.
-            crashAttemptCount = 0
+            crashAttemptCount = 0,
+            // Each step has the whole budget, as each WorkManager request has on Android.
+            retryCount = 0
         )
     }
 
