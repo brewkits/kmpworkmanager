@@ -83,8 +83,9 @@ data class ChainProgress(
     val completedTasksInSteps: Map<Int, List<Int>> = emptyMap(),
     val lastFailedStep: Int? = null,
     val lastError: String? = null,
-    // LIFECYCLE: counts the failed attempts at the current step. Back to 0 when a step completes, so that a
-    //            chain that steps are appended to does not use up its attempts over its whole life.
+    // LIFECYCLE: counts the failed attempts at the current step. The executor sets it back to 0 when a step
+    //            completes, so that a chain that steps are appended to does not use up its attempts over its
+    //            whole life.
     val retryCount: Int = 0,
     // LIFECYCLE: set at the first attempt, raised when the chain has grown and a new step asks for more.
     val maxRetries: Int = DEFAULT_MAX_RETRIES,
@@ -192,9 +193,7 @@ data class ChainProgress(
             // windows, this invocation finished a step, so the chain is not crash-looping.
             // A chain that genuinely dies inside the same step still never reaches here, so
             // the poison-pill guard keeps its teeth. See the crashAttemptCount KDoc.
-            crashAttemptCount = 0,
-            // Each step has the whole budget, as each WorkManager request has on Android.
-            retryCount = 0
+            crashAttemptCount = 0
         )
     }
 

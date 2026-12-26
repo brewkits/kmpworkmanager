@@ -2,6 +2,7 @@
 
 package dev.brewkits.kmpworkmanager.background.data
 
+import dev.brewkits.kmpworkmanager.background.data.storage.AppendResult
 import dev.brewkits.kmpworkmanager.KmpWorkManagerRuntime
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainWake
 import dev.brewkits.kmpworkmanager.background.domain.*
@@ -312,6 +313,11 @@ public class NativeTaskScheduler(
         // Fail fast on unusable tags rather than at cancelByTag() time, where a bad tag
         // would look like "nothing matched" instead of "the tag was never storable".
         tags.forEach { validateTaskTag(it) }
+
+        if (policy == ExistingPolicy.APPEND) {
+            Logger.e(LogTags.SCHEDULER, "Task '$id': ExistingPolicy.APPEND is for chains only, use enqueueChain")
+            return ScheduleResult.REJECTED_OS_POLICY
+        }
 
         // Wait for migration to complete before accessing storage.
         // Guard with a timeout: if migration hangs (e.g. corrupted store), we reject rather than deadlock.
@@ -651,6 +657,7 @@ public class NativeTaskScheduler(
      * task, and the one left behind would run instead of the new one.
      */
     private suspend fun handleExistingPolicy(id: String, policy: ExistingPolicy, isPeriodic: Boolean): Boolean {
+        check(policy != ExistingPolicy.APPEND) { "enqueue() refuses APPEND" }
         val existing = fileStorage.loadTaskMetadata(id, periodic = false)
             ?: fileStorage.loadTaskMetadata(id, periodic = true)
             ?: return true
@@ -667,6 +674,7 @@ public class NativeTaskScheduler(
                 deleteMetadata(id)
             }
             ExistingPolicy.REPLACE -> withdraw(id)
+            ExistingPolicy.APPEND -> error("enqueue() refuses APPEND")
             // The metadata that schedulePeriodicTask continues from stays until it is overwritten.
             ExistingPolicy.UPDATE -> {
                 BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(id)
@@ -1184,12 +1192,10 @@ public class NativeTaskScheduler(
         // ExistingWorkPolicy.REPLACE for the same reason. UPDATE only carries its distinct
         // "keep the timer anchor" semantics on periodic tasks (see handleExistingPolicy).
         //
-        // Kept as an exhaustive `when` rather than a boolean: when ExistingPolicy.APPEND
-        // is added, the compiler must force a decision here instead of silently routing
-        // APPEND down the KEEP branch. Android's enqueueChain relies on the same guard.
+        // APPEND does not stop the run of the chain: it goes on with the new steps.
         val chainPolicyIsReplace = when (policy) {
             ExistingPolicy.REPLACE, ExistingPolicy.UPDATE -> true
-            ExistingPolicy.KEEP -> false
+            ExistingPolicy.KEEP, ExistingPolicy.APPEND -> false
         }
 
         if (chainPolicyIsReplace) {
@@ -1198,6 +1204,21 @@ public class NativeTaskScheduler(
             ChainJobRegistry.cancel(chainId)
         }
 
+        // Only now: the run that was just stopped may have needed the lock to end.
+        fileStorage.chainLock(chainId).withLock {
+            when {
+                policy == ExistingPolicy.APPEND -> appendChain(chainId, steps)
+                else -> storeChain(chainId, steps, policy, chainPolicyIsReplace)
+            }
+        }
+    }
+
+    private suspend fun storeChain(
+        chainId: String,
+        steps: List<List<TaskRequest>>,
+        policy: ExistingPolicy,
+        chainPolicyIsReplace: Boolean
+    ) {
         if (fileStorage.chainExists(chainId)) {
             if (!chainPolicyIsReplace) {
                 keepChain(chainId)
@@ -1227,6 +1248,35 @@ public class NativeTaskScheduler(
             throw e
         }
 
+        submitChainExecutor()
+    }
+
+    /**
+     * The run of the chain, if there is one, reads the definition again before each step and before it
+     * ends the chain, so it is not stopped.
+     */
+    private suspend fun appendChain(chainId: String, steps: List<List<TaskRequest>>) {
+        if (fileStorage.chainExists(chainId)) {
+            val progress = fileStorage.loadChainProgress(chainId)
+            // Unreadable progress may say that the chain is quarantined.
+            check(progress != null || !fileStorage.hasChainProgressFile(chainId)) {
+                "Cannot append to chain $chainId: its progress cannot be read now"
+            }
+            check(progress?.isQuarantined != true) {
+                "Cannot append to chain $chainId: it is quarantined and would never run. Replace or cancel it."
+            }
+        }
+        when (fileStorage.appendToChainDefinition(chainId, steps)) {
+            AppendResult.APPENDED -> if (!fileStorage.isChainPending(chainId)) fileStorage.putBackChain(chainId)
+            AppendResult.UNREADABLE -> error("Cannot append to chain $chainId: it cannot be read now")
+            AppendResult.NO_CHAIN -> {
+                // Nothing of an earlier chain with this id may count for the new one.
+                fileStorage.clearDeletedMarker(chainId)
+                fileStorage.deleteChainProgress(chainId)
+                fileStorage.saveChainDefinition(chainId, steps)
+                fileStorage.enqueueChainIfAbsent(chainId)
+            }
+        }
         submitChainExecutor()
     }
 
@@ -1278,14 +1328,10 @@ public class NativeTaskScheduler(
      * which is waited for before anything new is enqueued.
      */
     private fun cancelChain(id: String) {
-        if (fileStorage.chainExists(id)) {
-            // For an executor that is about to load the chain.
-            fileStorage.markChainAsDeleted(id)
-            fileStorage.deleteChainDefinition(id)
-        }
+        fileStorage.cancelChainDefinition(id)
         inBackground {
             ChainJobRegistry.cancel(id)
-            fileStorage.deleteChainProgress(id)
+            fileStorage.chainLock(id).withLock { fileStorage.deleteChainProgress(id) }
         }
     }
 
@@ -1360,11 +1406,11 @@ public class NativeTaskScheduler(
     private suspend fun cancelChainById(chainId: String, reason: String) {
         // Stop the running coroutine first so it cannot re-save progress underneath us.
         ChainJobRegistry.cancel(chainId)
-        // Order matters: publish the tombstone before removing the definition, so an executor
-        // racing us sees "cancelled" rather than "definition missing".
-        fileStorage.markChainAsDeleted(chainId)
-        fileStorage.deleteChainDefinition(chainId)
-        fileStorage.deleteChainProgress(chainId)
+        fileStorage.chainLock(chainId).withLock {
+            // The tombstone goes first, so that an executor racing us sees "cancelled" and not "no definition".
+            fileStorage.cancelChainDefinition(chainId)
+            fileStorage.deleteChainProgress(chainId)
+        }
         Logger.d(LogTags.SCHEDULER, "Cancelled chain $chainId ($reason)")
     }
 

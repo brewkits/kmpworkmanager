@@ -201,11 +201,18 @@ enum class ExactAlarmIOSBehavior {
  *   - Android: maps to `ExistingPeriodicWorkPolicy.UPDATE` (WorkManager 2.8+).
  *   - iOS: preserves `anchoredStartMs` from the existing metadata and resubmits the
  *     BGTask request with the same drift-corrected `earliestBeginDate`.
+ * - [APPEND]: **For chains only.** The steps of the new chain run after all steps that the chain with
+ *   this id has. If there is no such chain, or it is over (succeeded, failed or cancelled), a new one
+ *   starts. A chain that fails takes the steps that still wait with it. Calling it twice adds the steps
+ *   twice. `enqueue` returns [ScheduleResult.REJECTED_OS_POLICY] for it. `enqueueChain` throws
+ *   `IllegalStateException` for a quarantined chain (iOS) and for the id of a periodic task (Android,
+ *   where chains and tasks share their names).
  */
 enum class ExistingPolicy {
     KEEP,
     REPLACE,
-    UPDATE
+    UPDATE,
+    APPEND
 }
 
 /**

@@ -1,5 +1,6 @@
 package dev.brewkits.kmpworkmanager.background.data
 
+import dev.brewkits.kmpworkmanager.background.data.storage.AppendResult
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainDefinitionStore
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainQueueRepository
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainWake
@@ -412,6 +413,8 @@ constructor(
     /** Enqueue a chain ID (thread-safe, atomic against the queue-size cap). */
     suspend fun enqueueChain(chainId: String) = chainQueue.enqueueChain(chainId)
 
+    internal suspend fun enqueueChainIfAbsent(chainId: String) = chainQueue.enqueueChainIfAbsent(chainId)
+
 
     /** Dequeue the next chain ID, or null when the queue is empty. */
     suspend fun dequeueChain(): String? = chainQueue.dequeueChain()
@@ -491,6 +494,15 @@ constructor(
      */
     suspend fun loadChainDefinition(id: String): List<List<TaskRequest>>? =
         chainDefinitionStore.loadChainDefinition(id)
+
+    /** See [ChainLocks]. */
+    internal fun chainLock(id: String) = ChainLocks.of("${baseDir.path} $id")
+
+    internal suspend fun appendToChainDefinition(id: String, steps: List<List<TaskRequest>>): AppendResult =
+        chainDefinitionStore.appendToChainDefinition(id, steps)
+
+    /** Deletes the definition of a cancelled chain and marks it as deleted. */
+    internal fun cancelChainDefinition(id: String) = chainDefinitionStore.cancel(id)
 
     /** Delete a chain definition. */
     fun deleteChainDefinition(id: String) = chainDefinitionStore.deleteChainDefinition(id)

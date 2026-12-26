@@ -161,47 +161,9 @@ Still open from the same parity analysis, in rough priority order:
   Covered by `V340QueryTasksAndroidTest` (8 cases) and `V340QueryIosTasksTest` (11 cases,
   including the terminal-id-loses-filterability limitation and the executing-chain-still-has-
   a-definition case).
-- ⏳ **`ExistingPolicy.APPEND`** (3.6.0, [design](./design/APPEND_POLICY.md), not yet approved) — append steps to a chain that is already queued or
-  running. Android maps to `ExistingWorkPolicy.APPEND`/`APPEND_OR_REPLACE` directly; iOS
-  needs real design work, and **an earlier analysis of this got it wrong in a way worth
-  recording**:
-
-  > *Claim:* "`ChainExecutor` re-reads `loadChainDefinition()` fresh from disk before each
-  > step, so appending to the end is race-free."
-  >
-  > *Reality (verified in code):* `executeChain` calls `loadChainDefinition` **once**
-  > (~line 748) and then iterates the resulting in-memory list (~line 925) — both inside
-  > the same function. Nothing re-reads the definition per step.
-
-  Consequences the design must handle, none of which the "just append" approach covers:
-  - Appending to a **running** chain writes to disk that the in-flight executor never
-    re-reads, so the new steps are silently dropped for that invocation.
-  - `executeChain` **deletes the chain definition on completion** (~line 1153), so
-    appending to a chain that just finished writes into a file about to vanish, or
-    resurrects a deleted one, depending on timing.
-  - `ChainProgress` records completed-step indices; appending must not renumber existing
-    steps or a resumed chain will re-run or skip work.
-
-  A workable shape is probably: re-read the definition at the top of each step iteration
-  under the chain's existing lock, plus an explicit rule for "append to a chain that is
-  finishing" (reject, or convert to a new chain). Not a small change — treat it as its own
-  milestone, not a quick win. (The `when` over `ExistingPolicy` in iOS `enqueueChain` is
-  deliberately exhaustive so adding this forces a decision there rather than silently
-  falling through to the KEEP branch.)
-
-  **Decision (2026-09-02): deliberately not implemented this session.** Evaluated whether to
-  build it after `observeTaskState`/`queryTasks` landed cleanly; concluded the risk/reward is
-  unfavorable right now for two reasons. First, real-world need is narrow — `APPEND` covers a
-  specific "queue onto an already-running sequential pipeline" pattern (outbox-style upload
-  queues, sequential log shipping); `KEEP`/`REPLACE`/`UPDATE` (shipped v3.4.0) already cover
-  the large majority of real usage, including everything in this repo's own demo app. Second,
-  `ChainExecutor` has proven fragile under scrutiny this session alone — two subtle bugs
-  surfaced from touching code merely *adjacent* to it (the constraint-deferral attempt-budget
-  bug and the `windowLatest`/tags/deadline-loss-on-retry bug, both above). APPEND requires
-  restructuring its core execution model (re-read-per-step instead of read-once) plus getting
-  the finishing-chain race and progress-index renumbering right — exactly the kind of change
-  likely to introduce a THIRD subtle bug in this file if rushed. Revisit as its own dedicated
-  milestone with real design + review time, not as a same-session add-on.
+- ✅ **`ExistingPolicy.APPEND`** (3.6.0, [design](./design/APPEND_POLICY.md)) — append steps to a chain that is
+  queued or running. Android maps to `APPEND_OR_REPLACE`; iOS reads the definition again before each step and before
+  it ends the chain, under a lock per chain.
 - 💭 **`setNextScheduleTimeOverride()`** — **not feasible on iOS.** BGTaskScheduler offers
   no way to override a registered task's next run; only cancel + reschedule, which is
   what `cancel()` + `enqueue()` already do. Android-only, so it fails the

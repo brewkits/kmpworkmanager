@@ -282,8 +282,8 @@ internal object OverflowFileRegistry {
      * forever, surviving even the 24h janitor sweep (which only targets [AlarmStore]-based
      * exact-alarm overflow files, not chain-step ones).
      */
-    fun chainStepKey(chainId: String, stepIndex: Int, taskIndex: Int): String =
-        "$chainId$CHAIN_STEP_KEY_SEPARATOR$stepIndex$CHAIN_STEP_KEY_SEPARATOR$taskIndex"
+    fun chainStepKey(chainId: String, stepIndex: Int, taskIndex: Int, enqueueId: String? = null): String =
+        listOfNotNull(chainId, enqueueId, stepIndex, taskIndex).joinToString(CHAIN_STEP_KEY_SEPARATOR)
 
     /**
      * Consumes every registry entry belonging to [chainId] (i.e. every key produced by
@@ -297,14 +297,21 @@ internal object OverflowFileRegistry {
      * prefix of that key's full encoding — a plain filename `startsWith` check on the
      * *encoded* prefix is sufficient; no decoding of existing filenames is needed.
      *
+     * @param keepEnqueueId leave the files of the steps that this call of `enqueueChain` stored.
      * @return number of overflow files deleted.
      */
-    fun consumeAndDeleteForChain(context: Context, chainId: String): Int {
+    fun consumeAndDeleteForChain(context: Context, chainId: String, keepEnqueueId: String? = null): Int {
         migrateLegacyEntriesIfNeeded(context)
         val encodedPrefix = encodeTaskIdForFilename("$chainId$CHAIN_STEP_KEY_SEPARATOR")
+        val keptPrefix = keepEnqueueId?.let {
+            encodeTaskIdForFilename("$chainId$CHAIN_STEP_KEY_SEPARATOR$it$CHAIN_STEP_KEY_SEPARATOR")
+        }
         val dir = registryDir(context)
         val matches = try {
-            dir.listFiles { file -> file.name.startsWith(encodedPrefix) && file.name.endsWith(ENTRY_SUFFIX) }
+            dir.listFiles { file ->
+                file.name.startsWith(encodedPrefix) && file.name.endsWith(ENTRY_SUFFIX) &&
+                    (keptPrefix == null || !file.name.startsWith(keptPrefix))
+            }
         } catch (e: Exception) {
             Logger.w(
                 LogTags.ALARM,

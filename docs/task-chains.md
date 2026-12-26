@@ -107,8 +107,8 @@ scheduler
 | returns `Failure(message, shouldRetry = true)` or throws | The step is tried again, up to `maxRetries` |
 | returns `Retry(reason, delayMs)` | The step is tried again, at the earliest after `delayMs` |
 
-Steps that have finished are not repeated. Without `maxRetries`, iOS gives up after 3 retries of the chain and
-Android does not give up.
+Steps that have finished are not repeated. `maxRetries` counts for each step. Without it, iOS gives up after 3
+retries of a step and Android does not give up.
 
 ```kotlin
 class DownloadWorker : Worker {
@@ -135,7 +135,33 @@ goes on after it was cancelled.
 - `KEEP`: the new one is ignored while the old one is waiting or running.
 - `UPDATE`: like `REPLACE`.
 
-Appending to an existing chain is not supported yet, see the [roadmap](ROADMAP.md).
+- `APPEND`: the new steps run after all steps of the old chain (3.6.0).
+
+### Append to a chain
+
+For queues such as an outbox:
+
+```kotlin
+scheduler.beginWith(TaskRequest("UploadWorker", inputJson = item))
+    .withId("outbox", ExistingPolicy.APPEND)
+    .enqueue()
+```
+
+| The chain with this id | Result |
+|---|---|
+| does not exist, or has succeeded, failed or been cancelled | a new chain starts |
+| is waiting or running | the steps run after all steps it has now |
+| is quarantined (iOS) | `enqueueChain` throws `IllegalStateException` |
+
+- A chain that fails takes the steps that still wait with it, appended ones included.
+- Calling it twice adds the steps twice.
+- It is for chains only: `enqueue()` returns `REJECTED_OS_POLICY`.
+- **iOS:** steps that are done stay in the stored chain until it ends. A queue that never drains reaches the
+  10 MB limit, and `enqueueChain` then throws.
+- **Android:** history and telemetry count `stepIndex` and `totalSteps` within one call, not over the whole chain.
+  A step appended to a chain that has succeeded still gets the output of its last step with
+  `mergeOutputFromPreviousStep`; on iOS it does not. Appending to the id of a one-time task runs the steps after it,
+  and to the id of a periodic task throws.
 
 ---
 

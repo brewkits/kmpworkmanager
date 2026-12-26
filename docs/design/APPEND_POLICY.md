@@ -1,6 +1,10 @@
 # Design: `ExistingPolicy.APPEND` (3.6.0)
 
-Status: **proposal, waiting for approval**. Nothing is implemented.
+Status: **implemented for 3.6.0**. The four questions of section 7 were answered as recommended.
+
+Differences from the text below: a second, blocking lock in `ChainDefinitionStore` keeps `cancel(id)`, which does not
+suspend, apart from an append that is writing. The WorkManager behaviour of section 2 is confirmed by
+`V360AppendPolicyAndroidTest` (Robolectric, not on a device).
 
 ## 1. What it does
 
