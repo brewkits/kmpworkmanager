@@ -7,7 +7,7 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
 
 ---
 
-## v3.5.2 — reliability — ✅ on main, release pending
+## v3.5.2 — reliability — ✅ released 2026-12-25
 
 A review of the whole library, and fixes for what it found. The
 [release notes](./release-notes/v3.5.2-RELEASE-NOTES.md) have the list. Left open on purpose:
@@ -21,7 +21,7 @@ A review of the whole library, and fixes for what it found. The
 
 ---
 
-## v3.5.1 — remaining open items — ✅ on main, not published on its own: ships in 3.5.2
+## v3.5.1 — remaining open items — ✅ released as part of 3.5.2, not published on its own
 
 - ✅ **iOS TLS pinning for RSA keys** — 3.5.0 prepended a wrong SubjectPublicKeyInfo header for
   RSA-2048 and had none for RSA-3072, so a correctly pinned host using either key refused every
