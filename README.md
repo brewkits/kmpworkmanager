@@ -14,6 +14,9 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.1%2B-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Platforms](https://img.shields.io/badge/Platforms-Android%20%7C%20iOS-1F2937?style=flat-square)](https://kotlinlang.org/docs/multiplatform.html)
 [![License](https://img.shields.io/badge/License-Apache%202.0-2563EB?style=flat-square)](LICENSE)
+[![Mentioned in kmp-awesome](https://img.shields.io/badge/Mentioned%20in-kmp--awesome-FC60A8?style=flat-square)](https://github.com/terrakok/kmp-awesome)
+
+**Featured in the official Kotlin Multiplatform docs:** [Background tasks](https://kotlinlang.org/docs/multiplatform/compose-background-tasks.html)
 
 [Installation](#installation) &nbsp;·&nbsp; [Quick Start](#quick-start) &nbsp;·&nbsp; [Why KMP WorkManager?](#why-kmp-workmanager) &nbsp;·&nbsp; [Built-in Workers](#built-in-workers) &nbsp;·&nbsp; [Security](#security) &nbsp;·&nbsp; [Testing](#testing) &nbsp;·&nbsp; [Documentation](#documentation)
 
@@ -258,6 +261,19 @@ scheduler.enqueue(
 This is what finally makes `TaskTrigger.Windowed(earliest, latest)` enforceable on iOS:
 `latest` is now honoured as a deadline at execution time, where BGTaskScheduler itself
 offers no ceiling.
+
+---
+
+## Used by
+
+Open-source apps that depend on KMP WorkManager:
+
+- [ReFra](https://github.com/IacobIonut01/ReFra) — media gallery app for Android
+- [ListenBrainz](https://github.com/metabrainz/listenbrainz-mobile) — official ListenBrainz mobile apps by MetaBrainz
+- [MoeList](https://github.com/axiel7/MoeListKMP) — unofficial MyAnimeList client
+- [Android254](https://github.com/android254/android254-app) — Kotlin Kenya community app
+
+Using KMP WorkManager in your app? Open a PR to add it here.
 
 ---
 
