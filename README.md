@@ -21,6 +21,30 @@
 
 ---
 
+Most Kotlin Multiplatform wrappers only cover the happy path — on iOS, `BGTaskScheduler` enforces strict time budgets, punishes overruns, and offers no built-in recovery for interrupted chains. **KMP WorkManager** brings reliable Android `WorkManager` (`2.10.5`) and iOS `BGTaskScheduler` scheduling into one shared API:
+
+```kotlin
+// Multi-step workflow that survives process death.
+// If step 47 of 100 is interrupted on iOS, the next BGTask resumes at step 47.
+scheduler.beginWith(TaskRequest("DownloadWorker", inputJson = """{"url":"$fileUrl"}"""))
+    .then(TaskRequest("ValidateWorker", mergeOutputFromPreviousStep = true))
+    .then(TaskRequest("TranscodeWorker", mergeOutputFromPreviousStep = true))
+    .then(TaskRequest("UploadWorker", mergeOutputFromPreviousStep = true))
+    .withId("transcode-pipeline", policy = ExistingPolicy.KEEP)
+    .enqueue()
+```
+
+### Highlights
+
+- **Zero-Ktor core engine** — `dev.brewkits:kmpworkmanager` has zero Ktor dependency; opt into `kmpworkmanager-http` only when you need built-in Ktor 3 HTTP workers (resumable/parallel downloads, multipart/parallel uploads, HMAC-SHA256 signing, 401 token refresh).
+- **Step-level crash resilience** — task chains persist progress on both platforms, verify queue integrity with CRC32, and support `mergeOutputFromPreviousStep = true` for passing data between steps without an external store.
+- **Built for iOS constraints** — adaptive `BGTaskScheduler` time-budget enforcement (reserves 15–30% safety margin), `deadlineMs` enforcement for stale tasks, and `IosBackgroundDownloadWorker` / `IosBackgroundUploadWorker` via `URLSessionConfiguration.background`.
+- **Boilerplate-free KSP codegen** — `@Worker(name = "...")` generates Android & iOS factories so ProGuard/R8 renaming never breaks lookup.
+- **SSRF-hardened & group-friendly** — built-in HTTP workers block cloud metadata & private IP ranges; cancel mixed groups via `cancelByTag(...)` or `cancelByWorkerClass(...)`.
+- **Production-tested** — **1,673 tests across 8 source sets**, plus `kmpworker-testing` with a fake scheduler for fast unit tests.
+
+---
+
 ## Installation
 
 ```kotlin
