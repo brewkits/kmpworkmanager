@@ -16,7 +16,8 @@ concurrency:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    runs-on: macos-latest
+    # Linux: the Android and JVM sources need no Mac, and macOS runners are often not free.
+    runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
@@ -41,16 +42,24 @@ jobs:
       - run: chmod +x gradlew
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
           queries: security-and-quality
 
       # Manual build — Gradle KMP projects do not autobuild reliably under CodeQL.
+      #
+      # CodeQL only sees code that the Kotlin compiler compiles in this job. With the Gradle build
+      # cache, every compile task came FROM-CACHE, nothing was compiled, and the analysis failed with
+      # "detected code written in Java/Kotlin but could not process any of it". So no build cache,
+      # no configuration cache, and every task runs again.
       - name: Build for CodeQL
-        run: ./gradlew :kmpworker:compileDebugKotlinAndroid :kmpworker-ksp:compileKotlin
+        run: >-
+          ./gradlew --no-build-cache --no-configuration-cache --rerun-tasks
+          :kmpworker:compileDebugKotlinAndroid :kmpworker-http:compileDebugKotlinAndroid
+          :kmpworker-ksp:compileKotlin
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"
