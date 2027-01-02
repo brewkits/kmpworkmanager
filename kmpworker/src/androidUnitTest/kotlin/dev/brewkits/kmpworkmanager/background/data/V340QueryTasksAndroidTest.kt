@@ -17,7 +17,7 @@ import kotlin.test.*
 /**
  * Covers `NativeTaskScheduler.queryTasks` — the `WorkQuery`-style batch read added in 3.4.0.
  *
- * Naming convention: `VXYZ...Test` per CLAUDE.md — 3.4.0's.
+ * Naming convention: `VXYZ...Test` per CONTRIBUTING.md — 3.4.0's.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])

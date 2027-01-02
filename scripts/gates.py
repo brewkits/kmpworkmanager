@@ -102,7 +102,7 @@ def gate_architecture(root="."):
         src = strip_noise(read(f))
         for m in re.finditer(r"^\s*import\s+(android\.|androidx\.|platform\.|java\.|javax\.|kotlinx\.cinterop)", src, re.M):
             r.fail(f"{os.path.relpath(f, root)}:{lineno(src, m.start())} platform import in commonMain: {m.group(1)}")
-    # 1d. NSFileCoordinator may only be instantiated inside IosFileCoordinator (CLAUDE.md invariant).
+    # 1d. NSFileCoordinator may only be instantiated inside IosFileCoordinator (see CONTRIBUTING.md).
     for f in prod_files(root):
         if f.endswith("IosFileCoordinator.kt"):
             continue

@@ -14,7 +14,7 @@ import kotlin.test.*
  * `Flow`-returning override, as opposed to `V340ComputeIosTaskStateTest`'s pure-function
  * coverage of the snapshot logic it wraps.
  *
- * Naming convention: `VXYZ...Test` per CLAUDE.md — 3.4.0's.
+ * Naming convention: `VXYZ...Test` per CONTRIBUTING.md — 3.4.0's.
  */
 class V340ObserveTaskStateIosTest {
 

@@ -53,7 +53,7 @@ iOS's `BGTaskScheduler` normally requires every task ID to be hardcoded in `Info
 
 ---
 
-## 🤖 Android Subsystem: WorkManager Integration
+## 📱 Android Subsystem: WorkManager Integration
 
 ### 1. Immediate Execution Logic
 Android's `PeriodicWorkRequest` has a minimum interval of 15 minutes. With `runImmediately = true` and no `flexMs`, the library passes the whole interval as the flex window, so the first run may start at once. With `runImmediately = false`, it sets an initial delay of one interval.

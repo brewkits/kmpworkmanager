@@ -42,7 +42,7 @@ import kotlin.test.assertTrue
  * **On the two coordination strategies.** The split plan's acceptance criteria ask each
  * store's tests to exercise "both `DirectCoordinationStrategy` and
  * `NSFileCoordinationStrategy`". Those types do not exist in this codebase — neither does
- * any `CoordinationStrategy`; the plan and `CLAUDE.md` both describe an API that was never
+ * any `CoordinationStrategy`; the plan describes an API that was never
  * written. What actually selects the path is [StorageFileIo]'s `coordinatorTestMode`, so
  * every test here runs against both values of it.
  *

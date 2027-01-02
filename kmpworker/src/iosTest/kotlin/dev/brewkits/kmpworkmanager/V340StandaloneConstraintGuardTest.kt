@@ -14,7 +14,7 @@ import kotlin.test.*
  * were previously enforced only inside `ChainExecutor` (chain steps), never for a plain
  * `enqueue()` task; `Constraints.backoffPolicy`/`backoffDelayMs` had no effect on iOS at all.
  *
- * Naming convention: `VXYZBugFixesTest` per CLAUDE.md, one file per release — this is 3.4.0's.
+ * Naming convention: `VXYZBugFixesTest` per CONTRIBUTING.md, one file per release — this is 3.4.0's.
  */
 class V340StandaloneConstraintGuardTest {
 

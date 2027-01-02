@@ -17,7 +17,6 @@ captures
 !*.xcworkspace/contents.xcworkspacedata
 **/xcshareddata/WorkspaceSettings.xcsettings
 node_modules/
-.claude/
 publish-to-maven-central.sh
 
 # ===================================
@@ -45,7 +44,6 @@ docs/archive/
 FIXES_SUMMARY.md
 RESEARCH.md
 COMPARISON.md
-CLAUDE.md
 KLIBS_IO_INFO.md
 MAVEN_CENTRAL_SETUP.md
 PUBLISH_SUMMARY.md
@@ -64,7 +62,6 @@ devto-article.md
 rebuild-with-signing.sh
 create-maven-bundle*.sh
 docs/V2.2.2_TECHNICAL_GUIDE.md
-GEMINI.md
 
 # Release process documentation (internal use only)
 RELEASE_PROCESS_SUMMARY.md
@@ -107,9 +104,8 @@ kmpworkmanager-v*.zip
 *.code-workspace
 
 # ===================================
-# AI & Personal Workflow
+# Personal Workflow
 # ===================================
-.gemini_security/
 tasks/
 MEMORY.md
 ACT.md
