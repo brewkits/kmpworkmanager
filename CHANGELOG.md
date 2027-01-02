@@ -5,6 +5,22 @@ All notable changes to KMP WorkManager will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.3] - 2027-01-02
+
+### Documentation
+
+- 3.5.2 is released ([`41204da`](https://github.com/brewkits/kmpworkmanager/commit/41204da15a21769ae7c9bb1ff65fc178dff65d6c))
+- Add above-the-fold pitch, task-chain snippet & highlights (#130) ([`d1c0ea6`](https://github.com/brewkits/kmpworkmanager/commit/d1c0ea60bb197c6943bd4966332675ef10c0cc76))
+- Show Kotlin docs feature and apps using the library in README (#132) ([`fad9517`](https://github.com/brewkits/kmpworkmanager/commit/fad95170a7a8021666be883185d653d190d15b15))
+- Grant-ready docs portal, visual identity, and automated 7-gate verification (#134) ([`f1cf248`](https://github.com/brewkits/kmpworkmanager/commit/f1cf24811a8cd1004dd67eba3ee7b073ffa44355))
+- Update the test counts to 1,676 in total and 710 for iOS (#138) ([`75894b7`](https://github.com/brewkits/kmpworkmanager/commit/75894b7e43245e112e5a1baac15706ba82b59258))
+- Rewrite the README, add 3.6.0 to the roadmap, and clean up references (#139) ([`6aec0c2`](https://github.com/brewkits/kmpworkmanager/commit/6aec0c21d5d731cb9fd41e95d28d9f9f1e7b95d4))
+- Name BrewKits as the copyright holder (#140) ([`a9d6f04`](https://github.com/brewkits/kmpworkmanager/commit/a9d6f04ea6a254194b4cf41e42523bfcca9495d4))
+
+### Fixed
+
+- Apply isDiscretionary and redact URLs in the background transfer log (#137) ([`0b6712f`](https://github.com/brewkits/kmpworkmanager/commit/0b6712fcea3912b117311307c0b54d303e4fa541))
+
 ## [3.5.2] - 2026-12-25
 
 ### Added

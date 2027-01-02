@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata from this file."
 type: software
 title: "KMP WorkManager"
-version: "3.5.2"
+version: "3.5.3"
 date-released: "2027-01-02"
 abstract: "Background task scheduler for Kotlin Multiplatform (Android WorkManager & iOS BGTaskScheduler). One-off, periodic, exact & crash-resilient task chains that survive process death, with KSP codegen, zero-Ktor core & Ktor 3 HTTP workers."
 authors:
