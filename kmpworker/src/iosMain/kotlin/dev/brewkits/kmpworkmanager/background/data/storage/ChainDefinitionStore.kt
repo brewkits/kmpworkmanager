@@ -2,6 +2,7 @@
 
 package dev.brewkits.kmpworkmanager.background.data.storage
 
+import dev.brewkits.kmpworkmanager.utils.messageWithoutInput
 import dev.brewkits.kmpworkmanager.background.data.decodeFromPathComponent
 import dev.brewkits.kmpworkmanager.background.data.encodeAsPathComponent
 import dev.brewkits.kmpworkmanager.background.domain.TaskRequest
@@ -125,7 +126,7 @@ internal class ChainDefinitionStore(
     private fun readSteps(id: String, url: NSURL): List<List<TaskRequest>>? = try {
         io.readStringFromFile(url)?.let { persistenceJson.decodeFromString<List<List<TaskRequest>>>(it) }
     } catch (e: Exception) {
-        Logger.e(LogTags.CHAIN, "Cannot read chain $id", e)
+        Logger.e(LogTags.CHAIN, "Cannot read chain $id: ${e.messageWithoutInput()}")
         null
     }
 
@@ -185,8 +186,7 @@ internal class ChainDefinitionStore(
                 Logger.e(
                     LogTags.CHAIN,
                     "🩹 Self-healing: Corrupt chain definition detected for $id. " +
-                        "Deleting corrupt file...",
-                    e
+                        "Deleting corrupt file... ${e.messageWithoutInput()}"
                 )
 
                 // Delete corrupt chain definition (file deletion is non-suspend, safe here)

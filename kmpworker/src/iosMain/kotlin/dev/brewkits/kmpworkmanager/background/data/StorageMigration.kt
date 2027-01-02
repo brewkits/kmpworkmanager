@@ -1,5 +1,6 @@
 package dev.brewkits.kmpworkmanager.background.data
 
+import dev.brewkits.kmpworkmanager.utils.messageWithoutInput
 import dev.brewkits.kmpworkmanager.background.domain.TaskRequest
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.utils.LogTags
@@ -81,7 +82,10 @@ internal class StorageMigration(
                             val steps = try {
                                 Json.decodeFromString<List<List<TaskRequest>>>(jsonString)
                             } catch (e: IllegalArgumentException) {
-                                Logger.e(LogTags.SCHEDULER, "Chain $chainId is damaged and cannot be migrated", e)
+                                Logger.e(
+                                    LogTags.SCHEDULER,
+                                    "Chain $chainId is damaged and cannot be migrated: ${e.messageWithoutInput()}"
+                                )
                                 return@forEach
                             }
                             try {

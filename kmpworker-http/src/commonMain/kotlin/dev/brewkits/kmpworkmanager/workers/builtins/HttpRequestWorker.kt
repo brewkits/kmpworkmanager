@@ -64,8 +64,9 @@ class HttpRequestWorker(
             // (Download, Upload, Parallel*) already has this branch.
             throw e
         } catch (e: Exception) {
-            Logger.e("HttpRequestWorker", "Failed to execute HTTP request", e)
-            WorkerResult.Failure("HTTP request failed: ${e.message}")
+            val reason = e.message?.substringBefore("JSON input:")?.trim()
+            Logger.e("HttpRequestWorker", "Failed to execute HTTP request: $reason")
+            WorkerResult.Failure("HTTP request failed: $reason")
         }
     }
 
