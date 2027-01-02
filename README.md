@@ -342,7 +342,7 @@ Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING
 ## License
 
 ```
-Copyright 2026 Nguyễn Tuấn Việt
+Copyright 2026 BrewKits
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.

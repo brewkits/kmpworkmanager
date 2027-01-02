@@ -164,7 +164,7 @@ export default defineConfig({
     footer: {
       message:
         'Part of the <a href="https://brewkits.dev">BrewKits</a> open-source ecosystem · Released under the Apache-2.0 License.',
-      copyright: 'Copyright © 2026–2027 BrewKits (Nguyễn Tuấn Việt)',
+      copyright: 'Copyright © 2026–2027 BrewKits',
     },
   },
 });
