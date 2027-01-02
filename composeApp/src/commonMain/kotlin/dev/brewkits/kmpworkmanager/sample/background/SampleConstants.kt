@@ -4,6 +4,8 @@ package dev.brewkits.kmpworkmanager.sample.background
  * Shared constants for worker identifiers used in the sample app.
  */
 object WorkerTypes {
+    const val OUTBOX_WORKER = "dev.brewkits.kmpworkmanager.sample.background.OutboxWorker"
+    const val FLAKY_ONCE_WORKER = "dev.brewkits.kmpworkmanager.sample.background.FlakyOnceWorker"
     const val HEAVY_PROCESSING_WORKER = "dev.brewkits.kmpworkmanager.sample.background.workers.HeavyProcessingWorker"
     const val SYNC_WORKER = "dev.brewkits.kmpworkmanager.sample.background.workers.SyncWorker"
     const val UPLOAD_WORKER = "dev.brewkits.kmpworkmanager.sample.background.workers.UploadWorker"

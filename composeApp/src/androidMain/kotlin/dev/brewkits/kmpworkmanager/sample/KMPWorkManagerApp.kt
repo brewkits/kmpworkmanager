@@ -12,6 +12,9 @@ import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
 import dev.brewkits.kmpworkmanager.background.data.NativeTaskScheduler
 import dev.brewkits.kmpworkmanager.background.domain.BackgroundTaskScheduler
+import dev.brewkits.kmpworkmanager.sample.background.FlakyOnceWorker
+import dev.brewkits.kmpworkmanager.sample.background.OutboxWorker
+import dev.brewkits.kmpworkmanager.sample.background.WorkerTypes
 import dev.brewkits.kmpworkmanager.sample.debug.AndroidDebugSource
 import dev.brewkits.kmpworkmanager.sample.debug.DebugSource
 import dev.brewkits.kmpworkmanager.sample.di.initKoin
@@ -63,6 +66,11 @@ class DemoWorkerFactory : AndroidWorkerFactory {
         if (builtinWorker != null) return WrapperWorker(builtinWorker)
 
         // 2. Sample app workers — mapped by FQN (as defined in WorkerTypes)
+        when (workerClassName) {
+            WorkerTypes.OUTBOX_WORKER -> return WrapperWorker(OutboxWorker())
+            WorkerTypes.FLAKY_ONCE_WORKER -> return WrapperWorker(FlakyOnceWorker())
+        }
+
         return when (workerClassName) {
             "dev.brewkits.kmpworkmanager.sample.background.workers.SyncWorker" -> SyncAndroidWorker()
             "dev.brewkits.kmpworkmanager.sample.background.workers.UploadWorker" -> UploadAndroidWorker()
