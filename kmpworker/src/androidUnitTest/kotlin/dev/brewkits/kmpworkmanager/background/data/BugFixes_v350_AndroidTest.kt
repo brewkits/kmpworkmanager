@@ -40,7 +40,7 @@ import kotlin.test.assertTrue
  * `scheduleExactAlarm` never had the bug because it short-circuits KEEP before touching the
  * registry; the fix gives the WorkManager paths the same guard.
  *
- * Naming convention: `BugFixes_v###_AndroidTest` per CLAUDE.md — one file per release.
+ * Naming convention: `BugFixes_v###_AndroidTest` per CONTRIBUTING.md — one file per release.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])

@@ -146,7 +146,7 @@ before shipping.
   signal `observeTaskState`/`computeIosTaskState` already use for this id class.
   Fixes [#101](https://github.com/brewkits/kmpworkmanager/issues/101).
 - **iOS: `flushProgressBuffer` could silently regress chain progress**, violating its own
-  documented invariant (see CLAUDE.md's "Key Invariants"). Its `finally` block re-buffered
+  documented invariant. Its `finally` block re-buffered
   every item that failed to flush unconditionally
   (`progressBuffer.putAll(remainingToFlush)`), with no check for a newer update having
   arrived for that `chainId` in the meantime — `saveChainProgress()` only needs

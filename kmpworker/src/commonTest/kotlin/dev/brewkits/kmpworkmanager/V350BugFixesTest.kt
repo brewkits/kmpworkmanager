@@ -33,7 +33,7 @@ import kotlin.random.Random
 /**
  * Regression tests for the cross-platform (commonMain) fixes shipped in v3.5.0.
  *
- * Per the project convention (CLAUDE.md — "Testing Conventions") this file belongs to one
+ * Per the project convention (see CONTRIBUTING.md) this file belongs to one
  * release and is never edited afterwards.
  */
 class V350BugFixesTest {
@@ -130,7 +130,7 @@ class V350BugFixesTest {
     fun emit_whenStoreCannotPersist_returnsNull_andStillReachesTheBus() =
         runTest(UnconfinedTestDispatcher()) {
             // TaskEventBus is a global SharedFlow with a replay buffer, so the event has to
-            // carry a name unique to this test (CLAUDE.md — "Testing Conventions").
+            // carry a name unique to this test.
             val taskName = "v350-unpersistable-event-${kotlin.random.Random.nextInt()}"
             val seen = mutableListOf<TaskCompletionEvent>()
             val collector = launch {

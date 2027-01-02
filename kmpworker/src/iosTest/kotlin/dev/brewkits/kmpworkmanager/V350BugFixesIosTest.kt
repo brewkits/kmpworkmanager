@@ -39,7 +39,7 @@ import kotlin.test.assertTrue
 /**
  * Regression tests for the iOS-side fixes shipped in v3.5.0.
  *
- * Per the project convention (see CLAUDE.md — "Testing Conventions"), this file is tied to
+ * Per the project convention (see CONTRIBUTING.md), this file is tied to
  * one release and is never edited afterwards; a later release gets its own `V###` file.
  */
 @OptIn(ExperimentalForeignApi::class)

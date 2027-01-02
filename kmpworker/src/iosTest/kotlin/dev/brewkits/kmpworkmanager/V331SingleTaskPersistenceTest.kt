@@ -35,7 +35,7 @@ import kotlin.test.assertTrue
  * Uses in-memory fakes for `EventStore`/`ExecutionHistoryStore` rather than going through
  * `KmpWorkManager.initialize()`'s real `IosEventStore`/`IosExecutionHistoryStore` — those do
  * real `NSFileCoordinator`-backed file I/O, which is exactly the kind of thing
- * CLAUDE.md's testing conventions call out as needing per-test isolation (unique
+ * the testing conventions in CONTRIBUTING.md call out as needing per-test isolation (unique
  * `baseDirectory`) to avoid cross-test contamination and slowdowns. `SingleTaskExecutor`
  * itself only depends on the `TaskEventManager`/`KmpWorkManagerRuntime` global hooks, so
  * wiring lightweight fakes directly into those is enough to exercise the real production

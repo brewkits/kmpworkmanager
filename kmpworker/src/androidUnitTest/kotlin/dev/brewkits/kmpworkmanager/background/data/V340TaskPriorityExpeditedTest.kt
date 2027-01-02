@@ -18,7 +18,7 @@ import kotlin.test.*
  * `buildOneTimeWorkRequest` used to call `setExpedited()` unconditionally (subject only to
  * delay/heavy/charging/unmetered checks), never reading `task?.priority` at all.
  *
- * Naming convention: `VXYZBugFixesTest` per CLAUDE.md — this is 3.4.0's.
+ * Naming convention: `VXYZBugFixesTest` per CONTRIBUTING.md — this is 3.4.0's.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])

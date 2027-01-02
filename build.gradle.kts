@@ -78,7 +78,7 @@ if ("clean" !in tasks.names) {
 }
 
 // Point git at the committed .githooks/ directory so the commit-msg guard
-// (rejects accidental Claude/Anthropic attribution) survives a fresh clone.
+// (rejects generated attribution footers) survives a fresh clone.
 // The hook file is versioned; this task re-points core.hooksPath after clone.
 val installGitHooks by tasks.registering(Exec::class) {
     group = "git hooks"

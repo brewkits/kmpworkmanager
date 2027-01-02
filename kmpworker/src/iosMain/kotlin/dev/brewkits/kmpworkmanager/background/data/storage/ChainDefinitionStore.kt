@@ -111,8 +111,8 @@ internal class ChainDefinitionStore(
         var needsSelfHealProgress = false
         // coordinatedSuspend, not coordinated: this function is `suspend` and is called from
         // ChainExecutor on Dispatchers.Default. The blocking variant parks that thread inside
-        // dispatch_semaphore_wait for the whole coordination — the exact violation of Key
-        // Invariant #1 in CLAUDE.md, and with MAX_PARALLEL_TASKS = 4 chains loading
+        // dispatch_semaphore_wait for the whole coordination, which must never happen on
+        // Dispatchers.Default, and with MAX_PARALLEL_TASKS = 4 chains loading
         // definitions concurrently it can starve the shared Default pool outright.
         // The block itself is non-suspend in both variants, so this is a drop-in swap.
         val result = io.coordinatedSuspend(chainFile, write = false) { safeUrl ->
