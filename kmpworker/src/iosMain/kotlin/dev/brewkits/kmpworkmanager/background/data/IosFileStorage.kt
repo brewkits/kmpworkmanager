@@ -467,6 +467,15 @@ constructor(
     /** Reorder the chain queue by task priority, highest first. */
     suspend fun sortQueueByPriority() = chainQueue.sortQueueByPriority()
 
+    internal fun chainLock(id: String) = ChainLocks.of(chainKey(id))
+
+    internal fun chainGeneration(id: String) = ChainLocks.generation(chainKey(id))
+
+    /** Called before the chain with [id] is replaced, cancelled or started anew. */
+    internal fun newChainGeneration(id: String) = ChainLocks.newGeneration(chainKey(id))
+
+    private fun chainKey(id: String) = "${baseDir.path} $id"
+
     /**
      * Replace a chain's definition and re-enqueue it, as one transaction: mark deleted,
      * drop the old definition and progress, save the new definition, enqueue.
