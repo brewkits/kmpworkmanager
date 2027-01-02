@@ -2,6 +2,7 @@
 
 package dev.brewkits.kmpworkmanager.background.data.storage
 
+import dev.brewkits.kmpworkmanager.utils.messageWithoutInput
 import dev.brewkits.kmpworkmanager.background.data.decodeFromPathComponent
 import dev.brewkits.kmpworkmanager.background.data.encodeAsPathComponent
 import dev.brewkits.kmpworkmanager.background.domain.TaskRequest
@@ -124,8 +125,7 @@ internal class ChainDefinitionStore(
                 Logger.e(
                     LogTags.CHAIN,
                     "🩹 Self-healing: Corrupt chain definition detected for $id. " +
-                        "Deleting corrupt file...",
-                    e
+                        "Deleting corrupt file... ${e.messageWithoutInput()}"
                 )
 
                 // Delete corrupt chain definition (file deletion is non-suspend, safe here)

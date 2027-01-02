@@ -70,9 +70,13 @@ class ParallelHttpUploadWorker(
         val config = try {
             HttpWorkerJson.decodeFromString<ParallelHttpUploadConfig>(input)
         } catch (e: kotlinx.serialization.SerializationException) {
-            return WorkerResult.Failure("Invalid ParallelHttpUploadConfig JSON: ${e.message}")
+            return WorkerResult.Failure(
+                "Invalid ParallelHttpUploadConfig JSON: ${e.message?.substringBefore("JSON input:")?.trim()}"
+            )
         } catch (e: IllegalArgumentException) {
-            return WorkerResult.Failure("Invalid ParallelHttpUploadConfig: ${e.message}")
+            return WorkerResult.Failure(
+                "Invalid ParallelHttpUploadConfig: ${e.message?.substringBefore("JSON input:")?.trim()}"
+            )
         }
 
         if (!SecurityValidator.validateURL(config.url)) {

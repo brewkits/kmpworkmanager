@@ -148,7 +148,9 @@ private suspend fun refreshToken(client: HttpClient, config: TokenRefreshConfig)
         // Not a failed refresh: the worker is being stopped.
         throw e
     } catch (e: Exception) {
-        Logger.e(TAG, "Token refresh call to ${SecurityValidator.sanitizedURL(config.refreshUrl)} failed", e)
+        // A response that cannot be parsed would be quoted, with the token in it.
+        val url = SecurityValidator.sanitizedURL(config.refreshUrl)
+        Logger.e(TAG, "Token refresh call to $url failed: ${e.message?.substringBefore("JSON input:")?.trim()}")
         null
     }
 }

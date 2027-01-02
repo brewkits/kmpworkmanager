@@ -57,9 +57,13 @@ class HttpDownloadWorker(
         val config = try {
             HttpWorkerJson.decodeFromString<HttpDownloadConfig>(input)
         } catch (e: kotlinx.serialization.SerializationException) {
-            return WorkerResult.Failure("Invalid HttpDownloadConfig JSON: ${e.message}")
+            return WorkerResult.Failure(
+                "Invalid HttpDownloadConfig JSON: ${e.message?.substringBefore("JSON input:")?.trim()}"
+            )
         } catch (e: IllegalArgumentException) {
-            return WorkerResult.Failure("Invalid HttpDownloadConfig: ${e.message}")
+            return WorkerResult.Failure(
+                "Invalid HttpDownloadConfig: ${e.message?.substringBefore("JSON input:")?.trim()}"
+            )
         }
 
         if (!SecurityValidator.validateURL(config.url)) {

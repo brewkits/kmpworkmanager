@@ -2,6 +2,7 @@
 
 package dev.brewkits.kmpworkmanager.background.data.storage
 
+import dev.brewkits.kmpworkmanager.utils.messageWithoutInput
 import dev.brewkits.kmpworkmanager.background.data.ChainProgress
 import dev.brewkits.kmpworkmanager.background.data.encodeAsPathComponent
 import dev.brewkits.kmpworkmanager.utils.LogTags
@@ -448,8 +449,7 @@ internal class ChainProgressStore(
                 Logger.e(
                     LogTags.CHAIN,
                     "🩹 Self-healing: Corrupt chain progress detected for $chainId. " +
-                        "Deleting corrupt file...",
-                    e
+                        "Deleting corrupt file... ${e.messageWithoutInput()}"
                 )
 
                 // Delete corrupt progress file

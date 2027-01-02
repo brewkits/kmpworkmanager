@@ -47,9 +47,13 @@ class IosBackgroundDownloadWorker : Worker {
         val config = try {
             KmpWorkManagerRuntime.json.decodeFromString<IosBackgroundDownloadConfig>(input)
         } catch (e: kotlinx.serialization.SerializationException) {
-            return WorkerResult.Failure("Invalid IosBackgroundDownloadConfig JSON: ${e.message}")
+            return WorkerResult.Failure(
+                "Invalid IosBackgroundDownloadConfig JSON: ${e.message?.substringBefore("JSON input:")?.trim()}"
+            )
         } catch (e: IllegalArgumentException) {
-            return WorkerResult.Failure("Invalid IosBackgroundDownloadConfig: ${e.message}")
+            return WorkerResult.Failure(
+                "Invalid IosBackgroundDownloadConfig: ${e.message?.substringBefore("JSON input:")?.trim()}"
+            )
         }
 
         if (!SecurityValidator.validateURL(config.url)) {

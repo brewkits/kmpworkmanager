@@ -41,7 +41,9 @@ class HttpUploadWorker(
             HttpWorkerJson.decodeFromString<HttpUploadConfig>(input)
         } catch (e: IllegalArgumentException) {
             // Will never become valid. SerializationException is one too.
-            return WorkerResult.Failure("Invalid HttpUploadConfig: ${e.message}")
+            return WorkerResult.Failure(
+                "Invalid HttpUploadConfig: ${e.message?.substringBefore("JSON input:")?.trim()}"
+            )
         }
 
         return try {

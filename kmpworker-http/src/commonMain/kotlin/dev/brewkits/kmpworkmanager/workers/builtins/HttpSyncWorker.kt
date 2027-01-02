@@ -41,7 +41,9 @@ class HttpSyncWorker(
             HttpWorkerJson.decodeFromString<HttpSyncConfig>(input)
         } catch (e: IllegalArgumentException) {
             // Will never become valid. SerializationException is one too.
-            return WorkerResult.Failure("Invalid HttpSyncConfig: ${e.message}")
+            return WorkerResult.Failure(
+                "Invalid HttpSyncConfig: ${e.message?.substringBefore("JSON input:")?.trim()}"
+            )
         }
 
         return try {
