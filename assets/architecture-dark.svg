@@ -67,7 +67,7 @@
 
   <rect x="704" y="274" width="206" height="48" rx="8" fill="#0B0F1C" stroke="#1E293B" />
   <text x="716" y="294" fill="#34D399" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11" font-weight="600">CRC32 Binary Queue</text>
-  <text x="716" y="311" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="9.5">Okio O(1) · GCD file lock</text>
+  <text x="716" y="311" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="9.5">Append-only · GCD file lock</text>
 
   <rect x="486" y="332" width="424" height="40" rx="8" fill="#0B0F1C" stroke="#1E293B" />
   <text x="500" y="356" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="10">URLSession.background transfers · App Group Reader · Live Activities</text>

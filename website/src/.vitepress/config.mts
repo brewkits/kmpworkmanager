@@ -2,6 +2,14 @@ import { defineConfig } from 'vitepress';
 
 const SITE_URL = 'https://kmpworkmanager.brewkits.dev';
 
+// GitHub's heading ids, so that links such as `page.md#1-setup` work on GitHub and on this site.
+const githubSlug = (heading: string): string =>
+  heading
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, '')
+    .replace(/ /g, '-');
+
 export default defineConfig({
   title: 'KMP WorkManager',
   description:
@@ -35,6 +43,16 @@ export default defineConfig({
   sitemap: {
     hostname: SITE_URL,
   },
+
+  transformHead({ pageData }) {
+    const cleanPath = pageData.relativePath
+      .replace(/index\.md$/, '')
+      .replace(/\.md$/, '');
+    const canonical = `${SITE_URL}/${cleanPath}`;
+    return [['link', { rel: 'canonical', href: canonical }]];
+  },
+
+  markdown: { anchor: { slugify: githubSlug } },
 
   themeConfig: {
     logo: '/assets/logo.svg',

@@ -43,11 +43,10 @@ BGTaskScheduler.shared.register(forTaskWithIdentifier: "kmp_chain_executor_task"
 }
 ```
 
-### 2. Framework Verification
-Ensure your iOS target configuration is using the unified framework name `KMPWorkManager`.
+### 2. Framework name
+In Swift, import the framework that your own shared module builds, for example `import ComposeApp`. It has to export
+or wrap the library.
 
-If you were manually importing the framework in Swift, ensure it matches:
-`import KMPWorkManager` or `import ComposeApp` (depending on how you export it).
 ---
 
 ## Unified Background Engine
@@ -55,9 +54,9 @@ If you were manually importing the framework in Swift, ensure it matches:
 The library and sample app now use a single consolidated background engine. This resolves Swift namespace collisions and ensures that the sample app always reflects the actual behavior of the library.
 
 ### Performance Improvements
-- **Metadata Storage**: Moved from `UserDefaults` to high-performance file-based storage (`IosFileStorage`). Average metadata write latency is now **< 10ms**.
+- **Metadata Storage**: Moved from `UserDefaults` to files (`IosFileStorage`).
 - **Time-Slicing**: Improved logic allows tasks to execute even when the remaining background window is small, maximizing the use of OS-provided budget.
-- **Simulator Support**: Automatic fallback enables immediate task execution on simulators, significantly speeding up development and debugging cycles.
+- **Simulator Support**: On the simulator, which has no `BGTaskScheduler`, tasks run after a delay inside the app instead.
 
 ---
 
@@ -67,7 +66,7 @@ The library and sample app now use a single consolidated background engine. This
 If you use `TaskTrigger.Exact`, you no longer need to provide a custom `AlarmReceiver` subclass unless you have specific custom logic. The library now provides a `DefaultAlarmReceiver`.
 
 ### 2. Expedited Tasks
-The library now automatically handles constraint compatibility for expedited tasks. If you schedule a task with `expedited = true` but include incompatible constraints (like `requiresCharging`), the library will gracefully fall back to a standard task instead of crashing.
+The library now automatically handles constraint compatibility for expedited tasks. A one-time task without a delay is expedited if its constraints allow it. With others, such as `requiresCharging`, it runs as a standard task instead of crashing.
 
 ---
 

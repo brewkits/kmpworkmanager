@@ -835,7 +835,7 @@ bulk photo upload — that must complete even after the user backgrounds the app
   `requiresGpu: Boolean`, `submissionStrategy` (fail / queue).
 - `BGTaskScheduler` handler registration mirrors the existing `IosBackgroundDownloadWorker`
   pattern but uses the new request type.
-- Progress relay: `task.progress` (NSProgress) ← `WorkerProgress.percentage` via
+- Progress relay: `task.progress` (NSProgress) ← `WorkerProgress.progress` via
   `IosLiveActivityBridge` so Dynamic Island updates flow automatically.
 - Expiration handler: saves `ChainProgress` snapshot and calls `task.setTaskCompletedWithSuccess(false)`.
 - **Not supported on iOS Simulator** — physical device required (same constraint as

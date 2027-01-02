@@ -49,6 +49,7 @@ Call it once, when the app starts. Later calls are ignored. `isInitialized()` te
 |---|---|---|
 | `backgroundTaskScheduler`, `eventStore` | ✅ | ✅ |
 | `workerFactory` | ✅ | – |
+| `getExecutionHistory()`, `clearExecutionHistory()` | ✅ | ✅ |
 | `singleTaskExecutor`, `chainExecutor`, `dynamicTaskDispatcher` | – | ✅ for `IosBackgroundTaskHandler` |
 
 ### KmpWorkManagerConfig
@@ -107,7 +108,7 @@ fun flushPendingProgress()
   in a file. For periodic tasks, that much is refused.
 - `tags`: labels for `cancelByTag` and `queryTasks`. Not blank, no commas, up to 100 characters.
 - `deadlineMs`: a time in epoch milliseconds. A task that has not started by then is skipped. Ignored for
-  periodic tasks on Android.
+  periodic tasks, and for exact alarms on Android.
 
 **Canceling** also stops tasks and chains that are running. A chain is cancelled as a whole if one of its tasks
 matches.
@@ -281,7 +282,8 @@ sealed class TaskState {
 data class QueriedTask(val id: String, val state: TaskState)
 ```
 
-`queryTasks`: a task has to match all parameters, and one value of each. An empty set matches everything.
+`queryTasks`: a task has to match all parameters, and one value of each. An empty set matches everything. On iOS,
+`tags` and `workerClassNames` find only tasks that are waiting or running, as nothing else is kept of a finished one.
 
 ```kotlin
 val waitingUploads = scheduler.queryTasks(
@@ -291,7 +293,7 @@ val waitingUploads = scheduler.queryTasks(
 ```
 
 On iOS, there is no way to ask the system what is running. `Running` is concluded from the library's own files and
-can be wrong for a moment.
+can be wrong for a moment. Cancelling deletes those files, so a cancelled task is usually `Unknown` there, not `Cancelled`.
 
 ---
 
@@ -364,7 +366,8 @@ data class ExecutionRecord(
 ```
 
 `ABANDONED` means that there will be no further attempt, `SKIPPED` that it did not run, for example because of
-its deadline.
+its deadline. On iOS, a single task or a step of a chain that misses its deadline leaves no such record, only a
+`TaskCompletionEvent`.
 
 ---
 
@@ -455,6 +458,8 @@ See [Platform Setup](platform-setup.md#ios) for how to register them.
 
 - `IosBackgroundUrlSessionManager.handleBackgroundEvents(sessionIdentifier, completionHandler)`: see
   [Background URLSession](IOS_BACKGROUND_URL_SESSION.md).
+- `IosSharedTaskReader.open(appGroupIdentifier)`: reads scheduled tasks from a widget or extension, see
+  [App Group storage](IOS_APP_GROUP_STORAGE.md).
 - `IosLiveActivityBridge`: see [Live Activities](IOS_LIVE_ACTIVITIES.md).
 - For Swift: `createTaskTriggerOneTime`, `createTaskTriggerPeriodic`, both also with seconds, and
   `createConstraints`, all in `TaskTriggerHelperKt`.

@@ -48,8 +48,8 @@ import platform.Foundation.*
  * BGTaskScheduler.shared.register(forTaskWithIdentifier: "my-sync-task", using: nil) { task in
  *     IosBackgroundTaskHandler.shared.handleSingleTask(
  *         task: task,
- *         scheduler: koinIos.getScheduler(),
- *         executor: myTaskExecutor  // SingleTaskExecutor instance
+ *         scheduler: SetupKt.kmpScheduler(),
+ *         executor: SetupKt.kmpExecutor()
  *     )
  * }
  * ```
@@ -59,7 +59,7 @@ import platform.Foundation.*
  * BGTaskScheduler.shared.register(forTaskWithIdentifier: "kmp_chain_executor_task", using: nil) { task in
  *     IosBackgroundTaskHandler.shared.handleChainExecutorTask(
  *         task: task,
- *         chainExecutor: myChainExecutor  // ChainExecutor instance
+ *         chainExecutor: SetupKt.kmpChainExecutor()
  *     )
  * }
  * ```

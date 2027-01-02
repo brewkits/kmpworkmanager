@@ -76,7 +76,7 @@ break, and `apiCheck` stays green across the change.
 
 ```kotlin
 val fake = FakeBackgroundTaskScheduler()
-fake.enqueueTask(TaskRequest(id = "x", /* … */))
+fake.enqueue(id = "x", trigger = TaskTrigger.OneTime(), workerClassName = "SyncWorker") // suspend
 fake.cancelAll()
 
 fake.pendingTaskCount()   // 0     — was already correct

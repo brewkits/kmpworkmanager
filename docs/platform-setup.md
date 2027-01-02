@@ -188,10 +188,10 @@ If a worker declares the identifier, `@Worker(name = "SyncWorker", bgTaskId = "p
 | | Limit of the library | What iOS gives |
 |---|---|---|
 | One task | 25 s | `BGAppRefreshTask` about 30 s, `BGProcessingTask` usually minutes |
-| One task of a chain | 20 s | |
-| One run of the chain executor | 50 s, up to 3 chains | |
+| One task of a chain | 120 s | `BGProcessingTask` usually minutes |
+| One run of the chain executor | about 4 minutes, up to 3 chains | The same |
 
-A task that takes longer counts as a failed attempt. A chain that does not finish goes on in the next run,
+iOS can end a run earlier than any of these limits. A task that takes longer than its limit counts as a failed attempt. A chain that does not finish goes on in the next run,
 from the step it had reached. `isHeavyTask` does not raise these limits.
 
 ### Schedule from Swift

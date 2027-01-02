@@ -7,7 +7,7 @@ For developers who know WorkManager and now add iOS. The API is the same, the pr
 | | Android | iOS |
 |---|---|---|
 | When a task runs | Soon after its constraints are met | When iOS decides. Minutes, hours, or not at all for apps that are rarely opened |
-| How long | 10 minutes, longer with `isHeavyTask` | 25 seconds for a task, 20 for a task of a chain |
+| How long | 10 minutes, longer with `isHeavyTask` | 25 seconds for a task, 120 for a task of a chain. iOS can stop either earlier |
 | After a swipe from the recent apps | Goes on, on most devices | Nothing runs until the user opens the app |
 | After "Force stop" in the settings | Nothing runs until the user opens the app. Alarms still to come are set again then | – |
 | Exact time | `AlarmManager` runs the worker | A notification. The worker does not run by itself |
@@ -27,7 +27,8 @@ For developers who know WorkManager and now add iOS. The API is the same, the pr
 
 ## Long work
 
-Split it into chunks that each finish in well under 20 seconds. A chain remembers which step it had reached:
+Split it into chunks that each finish in about 20 seconds. The library allows a task of a chain 120 seconds, but iOS can
+stop it earlier. A chain remembers which step it had reached:
 
 ```kotlin
 val steps = pages.map { TaskRequest("SyncPageWorker", inputJson = """{"page":$it}""") }
