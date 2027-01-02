@@ -5,6 +5,7 @@
 
 package dev.brewkits.kmpworkmanager.workers.builtins
 
+import dev.brewkits.kmpworkmanager.utils.messageWithoutInput
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import dev.brewkits.kmpworkmanager.utils.Logger
 import kotlin.concurrent.AtomicReference
@@ -413,7 +414,7 @@ internal object BackgroundDownloadStateStore {
             Logger.w(
                 LogTags.WORKER,
                 "BackgroundDownloadStateStore: corrupt state file — resetting to empty. " +
-                    "Any in-flight downloads will not be reattached. Error: ${e.message}"
+                    "Any in-flight downloads will not be reattached. Error: ${e.messageWithoutInput()}"
             )
             StateFile()
         }

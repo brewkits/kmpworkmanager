@@ -35,9 +35,13 @@ class IosBackgroundUploadWorker : Worker {
         val config = try {
             KmpWorkManagerRuntime.json.decodeFromString<IosBackgroundUploadConfig>(input)
         } catch (e: kotlinx.serialization.SerializationException) {
-            return WorkerResult.Failure("Invalid IosBackgroundUploadConfig JSON: ${e.message}")
+            return WorkerResult.Failure(
+                "Invalid IosBackgroundUploadConfig JSON: ${e.message?.substringBefore("JSON input:")?.trim()}"
+            )
         } catch (e: IllegalArgumentException) {
-            return WorkerResult.Failure("Invalid IosBackgroundUploadConfig: ${e.message}")
+            return WorkerResult.Failure(
+                "Invalid IosBackgroundUploadConfig: ${e.message?.substringBefore("JSON input:")?.trim()}"
+            )
         }
 
         if (!SecurityValidator.validateURL(config.url)) {

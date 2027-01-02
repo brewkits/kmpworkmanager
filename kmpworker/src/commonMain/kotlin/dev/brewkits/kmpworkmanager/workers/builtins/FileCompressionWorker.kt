@@ -1,5 +1,6 @@
 package dev.brewkits.kmpworkmanager.workers.builtins
 
+import dev.brewkits.kmpworkmanager.utils.messageWithoutInput
 import dev.brewkits.kmpworkmanager.KmpWorkManagerRuntime
 import dev.brewkits.kmpworkmanager.background.domain.Worker
 import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
@@ -52,8 +53,9 @@ class FileCompressionWorker : Worker {
         } catch (e: Exception) {
             // Compression failures here are typically I/O (disk full, permission)
             // and transient — see HttpUploadWorker for the v2.5 chain-semantics rationale.
-            Logger.e("FileCompressionWorker", "Failed to compress file", e)
-            WorkerResult.Failure("Compression failed: ${e.message}", shouldRetry = true)
+            Logger.e("FileCompressionWorker", "Failed to compress file: ${e.messageWithoutInput()}")
+            val reason = e.message?.substringBefore("JSON input:")?.trim()
+            WorkerResult.Failure("Compression failed: $reason", shouldRetry = true)
         }
     }
 }

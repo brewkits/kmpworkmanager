@@ -1,5 +1,6 @@
 package dev.brewkits.kmpworkmanager.persistence
 
+import dev.brewkits.kmpworkmanager.utils.messageWithoutInput
 import android.content.Context
 import dev.brewkits.kmpworkmanager.KmpWorkManagerRuntime
 import dev.brewkits.kmpworkmanager.background.domain.TaskCompletionEvent
@@ -131,7 +132,10 @@ class AndroidEventStore(
                                 val event = json.decodeFromString<StoredEvent>(line)
                                 if (!event.consumed) unconsumed.add(event)
                             } catch (e: Exception) {
-                                Logger.w(LogTags.SCHEDULER, "AndroidEventStore: Failed to parse event, skipping: ${e.message}")
+                                Logger.w(
+                                    LogTags.SCHEDULER,
+                                    "AndroidEventStore: Failed to parse event, skipping: ${e.messageWithoutInput()}"
+                                )
                             }
                         }
                     }
