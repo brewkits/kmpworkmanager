@@ -190,7 +190,7 @@ url = "http://api.com/login" // ⚠️ Unencrypted
 
 ```kotlin
 // Keep KMP WorkManager updated
-implementation("dev.brewkits:kmpworkmanager:3.5.3") // ✅ Latest
+implementation("dev.brewkits:kmpworkmanager:3.5.4") // ✅ Latest
 ```
 
 **DON'T:**
@@ -434,6 +434,11 @@ interceptor ever sees it.
 
 ## Changelog
 
+### v3.5.4 (January 2027)
+
+- Parse errors in logs and in `WorkerResult.Failure` messages no longer quote what was being parsed. Up to
+  3.5.3 that quote could hold task input or a token.
+
 ### v3.5.3 (January 2027)
 - ✅ The iOS background transfer workers no longer log query strings or `user:password@`
 
@@ -463,5 +468,5 @@ interceptor ever sees it.
 ---
 
 **Last Updated:** December 2026
-**Version:** 3.5.3
+**Version:** 3.5.4
 **Maintainer:** Nguyễn Tuấn Việt — report vulnerabilities via [GitHub Security Advisories](https://github.com/brewkits/kmpworkmanager/security/advisories/new), not email.

@@ -1,6 +1,6 @@
 {
   "name": "kmpworkmanager-docs",
-  "version": "3.5.3",
+  "version": "3.5.4",
   "private": true,
   "type": "module",
   "description": "Official documentation portal for KMP WorkManager (kmpworkmanager.brewkits.dev)",

@@ -30,6 +30,12 @@ Written on the branch `release/3.6.0`, not merged and not released yet. Details 
 
 ---
 
+## v3.5.4 — three fixes — ✅ released 2027-01-02
+
+A replaced iOS chain is no longer lost, cancelling an Android chain no longer deletes another chain's large
+input, and parse errors no longer quote task input or tokens. See the
+[release notes](./release-notes/v3.5.4-RELEASE-NOTES.md).
+
 ## v3.5.3 — iOS background transfers — ✅ released 2027-01-02
 
 `isDiscretionary` takes effect, and URLs are logged without their query string. See the

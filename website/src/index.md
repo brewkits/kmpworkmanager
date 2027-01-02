@@ -49,8 +49,8 @@ features:
     link: /guide/THREAT_MODEL
     linkText: Threat Model
   - icon: 🧪
-    title: 1,676 Automated Tests + Test Kit
-    details: Verified across 8 source sets (including 710 iOS Simulator tests and Android API 28–35 emulators), plus dev.brewkits:kmpworker-testing with FakeBackgroundTaskScheduler for instant unit tests.
+    title: 1,685 Automated Tests + Test Kit
+    details: Verified across 8 source sets (including 716 iOS Simulator tests and Android API 28–35 emulators), plus dev.brewkits:kmpworker-testing with FakeBackgroundTaskScheduler for instant unit tests.
     link: /guide/COVERAGE
     linkText: Coverage Report
 ---
@@ -102,20 +102,20 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("dev.brewkits:kmpworkmanager:3.5.3")          // Core engine (zero Ktor)
-            implementation("dev.brewkits:kmpworker-annotations:3.5.3")   // @Worker annotation
-            implementation("dev.brewkits:kmpworkmanager-http:3.5.3")     // Optional: Ktor 3 HTTP workers
+            implementation("dev.brewkits:kmpworkmanager:3.5.4")          // Core engine (zero Ktor)
+            implementation("dev.brewkits:kmpworker-annotations:3.5.4")   // @Worker annotation
+            implementation("dev.brewkits:kmpworkmanager-http:3.5.4")     // Optional: Ktor 3 HTTP workers
         }
         commonTest.dependencies {
-            implementation("dev.brewkits:kmpworker-testing:3.5.3")       // FakeBackgroundTaskScheduler
+            implementation("dev.brewkits:kmpworker-testing:3.5.4")       // FakeBackgroundTaskScheduler
         }
     }
 }
 
 dependencies {
-    add("kspAndroid", "dev.brewkits:kmpworker-ksp:3.5.3")
-    add("kspIosArm64", "dev.brewkits:kmpworker-ksp:3.5.3")
-    add("kspIosSimulatorArm64", "dev.brewkits:kmpworker-ksp:3.5.3")
+    add("kspAndroid", "dev.brewkits:kmpworker-ksp:3.5.4")
+    add("kspIosArm64", "dev.brewkits:kmpworker-ksp:3.5.4")
+    add("kspIosSimulatorArm64", "dev.brewkits:kmpworker-ksp:3.5.4")
 }
 ```
 

@@ -68,10 +68,10 @@ export default defineConfig({
       { text: 'Built-in Workers', link: '/guide/BUILTIN_WORKERS_GUIDE' },
       { text: 'API (Dokka)', link: '/api/index.html', target: '_self' },
       {
-        text: 'v3.5.3',
+        text: 'v3.5.4',
         items: [
           { text: 'Changelog', link: '/changelog' },
-          { text: 'Release Notes (v3.5.3)', link: '/guide/release-notes/v3.5.3-RELEASE-NOTES' },
+          { text: 'Release Notes (v3.5.4)', link: '/guide/release-notes/v3.5.4-RELEASE-NOTES' },
           { text: 'Roadmap', link: '/guide/ROADMAP' },
           { text: 'Maven Central', link: 'https://central.sonatype.com/artifact/dev.brewkits/kmpworkmanager' },
           { text: 'klibs.io', link: 'https://klibs.io/project/brewkits/kmpworkmanager' },
@@ -139,6 +139,7 @@ export default defineConfig({
         items: [
           { text: 'Changelog', link: '/changelog' },
           { text: 'All Release Notes', link: '/guide/release-notes/' },
+          { text: 'v3.5.4 Release Notes', link: '/guide/release-notes/v3.5.4-RELEASE-NOTES' },
           { text: 'v3.5.3 Release Notes', link: '/guide/release-notes/v3.5.3-RELEASE-NOTES' },
           { text: 'v3.5.2 Release Notes', link: '/guide/release-notes/v3.5.2-RELEASE-NOTES' },
           { text: 'v3.5.1 Release Notes', link: '/guide/release-notes/v3.5.1-RELEASE-NOTES' },
