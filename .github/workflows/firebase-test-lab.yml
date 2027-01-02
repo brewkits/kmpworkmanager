@@ -29,10 +29,16 @@ on:
       - 'v*'
   workflow_dispatch:
 
+# A device run is paid per minute; never let two of them for the same ref overlap.
+concurrency:
+  group: firebase-test-lab-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   check-secret:
     name: Check Firebase secret is configured
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       configured: ${{ steps.check.outputs.configured }}
     steps:
@@ -46,6 +52,7 @@ jobs:
     needs: check-secret
     if: needs.check-secret.outputs.configured == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6

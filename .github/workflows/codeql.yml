@@ -18,6 +18,7 @@ jobs:
     name: Analyze (${{ matrix.language }})
     # Linux: the Android and JVM sources need no Mac, and macOS runners are often not free.
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       actions: read
       contents: read

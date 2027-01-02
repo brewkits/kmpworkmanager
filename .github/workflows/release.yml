@@ -21,9 +21,15 @@ on:
 permissions:
   contents: write
 
+# Two releases racing would push two tags / two version bumps. Queue, never cancel.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: macos-latest
+    timeout-minutes: 90
 
     steps:
       # ── 1. Checkout ──────────────────────────────────────────────────────────

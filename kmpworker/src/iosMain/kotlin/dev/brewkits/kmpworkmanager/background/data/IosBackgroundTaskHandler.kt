@@ -318,6 +318,7 @@ object IosBackgroundTaskHandler {
             // Before the task is completed, after which iOS may suspend the app at any moment.
             try {
                 withContext(NonCancellable) { requestNext() }
+            // gate:allow-cancellation NonCancellable block; task must still complete below
             } catch (e: Exception) {
                 Logger.e(LogTags.SCHEDULER, "Cannot request the next BGTask", e)
             }
