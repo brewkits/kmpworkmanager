@@ -44,9 +44,10 @@ import kotlinx.serialization.Serializable
  * @property headers Optional headers. Cookies and credentials handled by the system
  *   shared `HTTPCookieStorage`; if you need a non-shared cookie jar, configure the
  *   session via [IosBackgroundUrlSessionManager] before enqueueing.
- * @property isDiscretionary Meant to let iOS delay the download until it is "convenient"
- *   (Wi-Fi, charging). **Has no effect at the moment:** the session is always created as
- *   non-discretionary. Default `false`.
+ * @property isDiscretionary When `true`, iOS may delay the download until the system decides it is
+ *   "convenient" (Wi-Fi, charging). Best for large non-urgent media. A setting of the whole session,
+ *   fixed when it is created: give these downloads a [sessionIdentifier] of their own. Default
+ *   `false`. Had no effect up to 3.5.2.
  * @property sharedContainerIdentifier Optional App Group container identifier
  *   (`group.<bundleId>...`). When set, the underlying `NSURLSessionConfiguration` is
  *   configured with `sharedContainerIdentifier`, allowing a Share/Widget Extension in the

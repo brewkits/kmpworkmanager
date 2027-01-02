@@ -52,7 +52,7 @@ out of scope: both can read and change everything the app can.
 | Info disclosure | SSRF through a redirect | HTTP workers: every hop is checked. **Background transfers: not defended** — iOS follows redirects itself, without asking the app | `SecureRedirectFollowingTest` |
 | Info disclosure | SSRF through DNS: a public name that resolves to a private address, including DNS rebinding | **Not defended.** Only the text of the URL is checked, not the address it resolves to | — |
 | Info disclosure | Credentials sent to another host by a redirect | HTTP workers: at another origin, `http` instead of `https` included, only known harmless headers are sent. Background transfers: up to iOS | `SecureRedirectFollowingTest` |
-| Info disclosure | Credentials in a URL reaching logs or history | HTTP workers: query strings and `user:password@` are redacted. **Background transfers: not redacted** — the whole URL is logged at `INFO`. For presigned URLs, set `logLevel` to `WARN` | `BugFixes_v238_ReviewTest`, `V350BugFixesTest` |
+| Info disclosure | Credentials in a URL reaching logs or history | Query strings and `user:password@` are redacted. **Background transfers up to 3.5.2: not redacted** — the whole URL is logged at `INFO`. For presigned URLs, set `logLevel` to `WARN` there | `BugFixes_v238_ReviewTest`, `V350BugFixesTest`, `V353BackgroundSessionTest` |
 | Info disclosure | Plain-text `http://` | **Allowed by the library.** Block it with App Transport Security (iOS) or Network Security Config (Android) | — |
 | Denial of service | An endless response body | Defended for HTTP workers by size limits. Background transfers have no limit | — |
 

@@ -88,8 +88,8 @@ SecurityValidator.sanitizedURL("https://api.com?key=secret")
 SecurityValidator.truncateForLogging(longString, maxLength = 200)
 ```
 
-The HTTP workers log URLs this way. The iOS background workers log the whole URL at `INFO`: for presigned URLs, set
-`logLevel` to `WARN`.
+All workers log URLs this way. Up to 3.5.2, the iOS background workers logged the whole URL at `INFO`: for presigned URLs
+with those versions, set `logLevel` to `WARN`.
 
 **File Path Validation:**
 ```kotlin

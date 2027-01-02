@@ -101,6 +101,9 @@ internal object BackgroundDownloadStateStore {
         /** App Group of the session, to create it again the same way after a relaunch. `null` before 3.5.2. */
         // LIFECYCLE: fixed at enqueue, never updated; dies with the entry.
         val sharedContainerIdentifier: String? = null,
+        /** Whether the session was created as discretionary, for the same purpose. `false` up to 3.5.2. */
+        // LIFECYCLE: fixed at enqueue, never updated; dies with the entry.
+        val discretionary: Boolean = false,
     ) {
         /** Stable composite key — see class KDoc. */
         val key: String get() = "$sessionIdentifier:$taskIdentifier"
@@ -261,6 +264,12 @@ internal object BackgroundDownloadStateStore {
         cache.orEmpty().values.firstNotNullOfOrNull { entry ->
             entry.sharedContainerIdentifier.takeIf { entry.sessionIdentifier == sessionIdentifier }
         }
+    }
+
+    /** Whether transfers still in flight on [sessionIdentifier] were started in a discretionary session. */
+    suspend fun isDiscretionary(sessionIdentifier: String): Boolean = mutex.withLock {
+        ensureCacheLoaded()
+        cache.orEmpty().values.any { it.sessionIdentifier == sessionIdentifier && it.discretionary }
     }
 
     /**

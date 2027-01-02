@@ -184,8 +184,8 @@ Without `kmpworkmanager-http`, implement `IosServerTrustGate` and assign it to
 | Behaviour | Notes |
 |---|---|
 | Single delegate queue per session | Two transfers with the same `sessionIdentifier` share one serial queue for their callbacks. |
-| Discretionary downloads | `isDiscretionary` has no effect at the moment: every session is created as non-discretionary. iOS itself may still treat a transfer that was started in the background as discretionary. |
-| Logging | The full URL of a transfer, including its query string, is logged at `INFO`. For presigned URLs, set `logLevel` to `WARN`. |
+| Discretionary downloads | With `isDiscretionary = true`, iOS may wait for a good moment, such as Wi-Fi and charging. It applies to the whole session and is fixed when the session is created, so give these downloads their own `sessionIdentifier`. iOS may also treat a transfer that was started in the background as discretionary. Up to 3.5.2, the setting had no effect. |
+| Logging | URLs are logged without the query string and `user:password@`. Up to 3.5.2, the full URL was logged at `INFO`. For presigned URLs with those versions, set `logLevel` to `WARN`. |
 | Redirects | The URL is checked before the transfer starts. iOS follows redirects of background sessions without asking, so their targets are not checked. |
 | Per-task timeout | The library forwards `timeoutMs` to `NSURLRequest.setTimeoutInterval`. The daemon retries on its own, so a transfer can take longer in total. |
 | File destination | Completed downloads land at the configured `savePath`. An existing file is replaced in one step, and only after a 2xx answer. |

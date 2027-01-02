@@ -374,7 +374,7 @@ experimental. They return `Success` when iOS has accepted the transfer, not when
   every redirect. The two iOS background workers check only the first URL.
 - **File paths:** `..` and system directories such as `/etc` are refused.
 - **Sizes:** request bodies and uploads up to 10 MB, downloads up to 50 MB. A transfer stops at the limit.
-- **Logs:** the HTTP workers log URLs without the query string. The iOS background workers log the whole URL at `INFO`.
+- **Logs:** URLs are logged without the query string. Up to 3.5.2, the iOS background workers logged the whole URL at `INFO`.
 
 Details: [Threat Model](THREAT_MODEL.md).
 

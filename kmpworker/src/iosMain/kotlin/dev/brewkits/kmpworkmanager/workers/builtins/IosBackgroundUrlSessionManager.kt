@@ -11,6 +11,7 @@ import dev.brewkits.kmpworkmanager.utils.LogTags
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.workers.config.IosBackgroundDownloadConfig
 import dev.brewkits.kmpworkmanager.workers.config.IosBackgroundUploadConfig
+import dev.brewkits.kmpworkmanager.workers.utils.SecurityValidator
 import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.alloc
@@ -164,22 +165,49 @@ object IosBackgroundUrlSessionManager {
     suspend fun registerSession(
         sessionIdentifier: String,
         sharedContainerIdentifier: String? = null
+    ): NSURLSession = session(sessionIdentifier, sharedContainerIdentifier, isDiscretionary = null)
+
+    /**
+     * [registerSession] with the session's `discretionary` setting, which iOS also fixes when the session
+     * is created. `null` if the caller does not know it, as after a relaunch.
+     */
+    private suspend fun session(
+        sessionIdentifier: String,
+        sharedContainerIdentifier: String?,
+        isDiscretionary: Boolean?
     ): NSURLSession = sessionsMutex.withLock {
+        sessions[sessionIdentifier]?.let { existing ->
+            if (isDiscretionary != null && existing.configuration.isDiscretionary() != isDiscretionary) {
+                Logger.w(
+                    LogTags.WORKER,
+                    "isDiscretionary=$isDiscretionary has no effect: session $sessionIdentifier already exists " +
+                        "with the other value. Use another sessionIdentifier for these transfers."
+                )
+            }
+            return@withLock existing
+        }
         sessions.getOrPut(sessionIdentifier) {
-            val config = NSURLSessionConfiguration.backgroundSessionConfigurationWithIdentifier(sessionIdentifier)
-            config.setSessionSendsLaunchEvents(true)
-            // Default: opportunistic — host can override via `isDiscretionary` per download.
-            config.setDiscretionary(false)
-            // After a relaunch iOS names only the session; the App Group comes from its transfers.
-            (sharedContainerIdentifier ?: BackgroundDownloadStateStore.sharedContainerOf(sessionIdentifier))
-                ?.let { config.setSharedContainerIdentifier(it) }
             NSURLSession.sessionWithConfiguration(
-                configuration = config,
+                configuration = sessionConfiguration(sessionIdentifier, sharedContainerIdentifier, isDiscretionary),
                 delegate = IosBackgroundUrlSessionManagerDelegate(),
                 // Serial, as URLSession asks for: a transfer's callbacks must stay in order.
                 delegateQueue = NSOperationQueue().apply { maxConcurrentOperationCount = 1 }
             )
         }
+    }
+
+    /** After a relaunch iOS names only the session, so what is `null` here comes from its transfers. */
+    internal suspend fun sessionConfiguration(
+        sessionIdentifier: String,
+        sharedContainerIdentifier: String?,
+        isDiscretionary: Boolean?
+    ): NSURLSessionConfiguration {
+        val config = NSURLSessionConfiguration.backgroundSessionConfigurationWithIdentifier(sessionIdentifier)
+        config.setSessionSendsLaunchEvents(true)
+        config.setDiscretionary(isDiscretionary ?: BackgroundDownloadStateStore.isDiscretionary(sessionIdentifier))
+        (sharedContainerIdentifier ?: BackgroundDownloadStateStore.sharedContainerOf(sessionIdentifier))
+            ?.let { config.setSharedContainerIdentifier(it) }
+        return config
     }
 
     /**
@@ -211,7 +239,7 @@ object IosBackgroundUrlSessionManager {
         workerName: String,
         config: IosBackgroundDownloadConfig
     ): NSURLSessionDownloadTask {
-        val session = registerSession(config.sessionIdentifier, config.sharedContainerIdentifier)
+        val session = session(config.sessionIdentifier, config.sharedContainerIdentifier, config.isDiscretionary)
         val request = NSMutableURLRequest.requestWithURL(NSURL(string = config.url))
         config.headers?.forEach { (k, v) -> request.setValue(v, forHTTPHeaderField = k) }
         request.setAllowsCellularAccess(config.allowsCellularAccess)
@@ -230,14 +258,12 @@ object IosBackgroundUrlSessionManager {
                 transferType = BackgroundDownloadStateStore.TransferType.DOWNLOAD,
                 pinned = isPinned(config.url),
                 sharedContainerIdentifier = config.sharedContainerIdentifier,
+                discretionary = session.configuration.isDiscretionary(),
             )
         )
 
         task.resume()
-        Logger.i(
-            LogTags.WORKER,
-            "Background URLSession download queued: id=$taskId url=${config.url} session=${config.sessionIdentifier}"
-        )
+        Logger.i(LogTags.WORKER, queuedMessage("download", taskId, config.url, config.sessionIdentifier))
         return task
     }
 
@@ -277,14 +303,12 @@ object IosBackgroundUrlSessionManager {
                 sourcePath = config.filePath,
                 pinned = isPinned(config.url),
                 sharedContainerIdentifier = config.sharedContainerIdentifier,
+                discretionary = session.configuration.isDiscretionary(),
             )
         )
 
         task.resume()
-        Logger.i(
-            LogTags.WORKER,
-            "Background URLSession upload queued: id=$taskId url=${config.url} session=${config.sessionIdentifier}"
-        )
+        Logger.i(LogTags.WORKER, queuedMessage("upload", taskId, config.url, config.sessionIdentifier))
         return task
     }
 
@@ -305,6 +329,11 @@ object IosBackgroundUrlSessionManager {
         }
     }
 }
+
+/** The URL of a transfer often is its credential (a presigned URL), so only its harmless part is logged. */
+internal fun queuedMessage(direction: String, taskId: Long, url: String, sessionIdentifier: String): String =
+    "Background URLSession $direction queued: id=$taskId url=${SecurityValidator.sanitizedURL(url)} " +
+        "session=$sessionIdentifier"
 
 /**
  * Delegate is a separate top-level class (not a nested `object`) so each
