@@ -30,7 +30,7 @@ out of scope: both can read and change everything the app can.
 |---|---|---|---|
 | Tampering | A task or chain id such as `../../x` escapes the storage directory (iOS) | Defended: ids are encoded into a single file name | `StorageSecurityTest`, `V331PathTraversalTest` |
 | Tampering | Two different ids share one file | Defended: the encoding is reversible | `V331PathTraversalTest` |
-| Tampering | Queue file damaged by a crash or disk error (iOS) | Detected with CRC32; records before the damage are kept. CRC32 is **not** protection against deliberate changes | `AppendOnlyQueueCrcCorruptionTest`, `QueueCorruptionTest` |
+| Tampering | Queue file damaged by a crash or disk error (iOS) | Detected with CRC32; a damaged record is skipped, all others are kept. CRC32 is **not** protection against deliberate changes | `AppendOnlyQueueCrcCorruptionTest`, `QueueCorruptionTest` |
 | Info disclosure | Files read from a locked device (iOS) | Encrypted until the first unlock after a restart, and readable by the app from then on, because background tasks have to run while the device is locked | — |
 | Info disclosure | Another app of the same team reads the App Group container (iOS) | **Not defended.** Everything in the container, including `inputJson`, is readable **and writable** by every app and extension with that entitlement | — |
 | Tampering | An extension corrupts the app's state (iOS) | Avoided by using `IosSharedTaskReader`, which never writes. Nothing stops an extension from writing by other means | `V351SharedTaskReaderTest` |
@@ -52,7 +52,7 @@ out of scope: both can read and change everything the app can.
 | Info disclosure | SSRF through a redirect | HTTP workers: every hop is checked. **Background transfers: not defended** — iOS follows redirects itself, without asking the app | `SecureRedirectFollowingTest` |
 | Info disclosure | SSRF through DNS: a public name that resolves to a private address, including DNS rebinding | **Not defended.** Only the text of the URL is checked, not the address it resolves to | — |
 | Info disclosure | Credentials sent to another host by a redirect | HTTP workers: at another origin, `http` instead of `https` included, only known harmless headers are sent. Background transfers: up to iOS | `SecureRedirectFollowingTest` |
-| Info disclosure | Credentials in a URL reaching logs or history | Query strings and `user:password@` are redacted | `BugFixes_v238_ReviewTest`, `V350BugFixesTest` |
+| Info disclosure | Credentials in a URL reaching logs or history | HTTP workers: query strings and `user:password@` are redacted. **Background transfers: not redacted** — the whole URL is logged at `INFO`. For presigned URLs, set `logLevel` to `WARN` | `BugFixes_v238_ReviewTest`, `V350BugFixesTest` |
 | Info disclosure | Plain-text `http://` | **Allowed by the library.** Block it with App Transport Security (iOS) or Network Security Config (Android) | — |
 | Denial of service | An endless response body | Defended for HTTP workers by size limits. Background transfers have no limit | — |
 

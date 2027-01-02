@@ -22,9 +22,22 @@ commonMain.dependencies {
 If you use KSP-generated `WorkerFactory`:
 
 ```kotlin
+plugins {
+    id("com.google.devtools.ksp") // the version for your Kotlin version
+}
+
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation("dev.brewkits:kmpworker-annotations:2.5.0")
+        }
+    }
+}
+
 dependencies {
-    ksp("dev.brewkits:kmpworker-ksp:2.5.0")
-    commonMain.implementation("dev.brewkits:kmpworker-annotations:2.5.0")
+    add("kspAndroid", "dev.brewkits:kmpworker-ksp:2.5.0")
+    add("kspIosArm64", "dev.brewkits:kmpworker-ksp:2.5.0")
+    add("kspIosSimulatorArm64", "dev.brewkits:kmpworker-ksp:2.5.0")
 }
 ```
 
@@ -57,14 +70,13 @@ now fails. Three options to handle:
 
 ```kotlin
 val config = FileCompressionConfig(
-    sourcePath = "/var/Documents/photo.heic",
-    destinationPath = "/var/Documents/photo.zip",
+    inputPath = "/var/Documents/photo.heic",
+    outputPath = "/var/Documents/photo.zip",
     allowIosUncompressedFallback = true,  // opt in to the v2.4.x behaviour
 )
 ```
 
-A real ZIP implementation via `libz.dylib` cinterop is planned for v2.6 — see
-[ROADMAP.md](ROADMAP.md) §7.
+Since v3.2.0 the worker writes real ZIP archives on iOS, so neither option is needed there any more.
 
 ### 2. `BaseAlarmReceiver` on Android now bounds work with `withTimeout`
 

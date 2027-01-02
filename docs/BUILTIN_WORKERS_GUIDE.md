@@ -52,7 +52,7 @@ KmpWorkManager.initialize(
 
 ### 1. `Info.plist`
 
-Because KMP WorkManager routes arbitrary runtime task IDs through its **2-ID Master Dispatcher**, you do **not** register individual built-in worker IDs in `Info.plist`:
+Because KMP WorkManager routes arbitrary runtime task IDs through its **master dispatcher** and chains through the **chain executor**, you do **not** register individual built-in worker IDs in `Info.plist`:
 
 ```xml
 <key>BGTaskSchedulerPermittedIdentifiers</key>
@@ -79,18 +79,16 @@ class AppIosWorkerFactory(
 ) : IosWorkerFactory {
     override fun createWorker(workerClassName: String): IosWorker? {
         custom?.createWorker(workerClassName)?.let { return it }
-        return when (workerClassName.substringAfterLast('.')) {
+        val builtin: Worker = when (workerClassName.substringAfterLast('.')) {
             "IosBackgroundDownloadWorker" -> IosBackgroundDownloadWorker()
-            "IosBackgroundUploadWorker"   -> IosBackgroundUploadWorker()
-            else -> {
-                val builtin: Worker = HttpWorkerRegistry.createWorker(workerClassName)
-                    ?: BuiltinWorkerRegistry.createWorker(workerClassName)
-                    ?: return null
-                object : IosWorker {
-                    override suspend fun doWork(input: String?, env: WorkerEnvironment) =
-                        builtin.doWork(input, env)
-                }
-            }
+            "IosBackgroundUploadWorker" -> IosBackgroundUploadWorker()
+            else -> HttpWorkerRegistry.createWorker(workerClassName)
+                ?: BuiltinWorkerRegistry.createWorker(workerClassName)
+                ?: return null
+        }
+        return object : IosWorker {
+            override suspend fun doWork(input: String?, env: WorkerEnvironment) = builtin.doWork(input, env)
+            override fun close() = builtin.close()
         }
     }
 }
@@ -101,7 +99,7 @@ class AppIosWorkerFactory(
 Built-in workers are scheduled with the same `scheduler.enqueue(...)` API as your
 own workers. Whatever task ID you pass — including IDs you generate at runtime
 such as `"upload-photo-${userId}"` — is routed through the master dispatcher
-declared in section 1. **You do not need to maintain a per-worker allow-list.**
+declared in section 1. Chains use the chain executor. **You do not need to maintain a per-worker allow-list.**
 
 ---
 
@@ -126,7 +124,7 @@ val config = HttpRequestConfig(
         "Authorization" to "Bearer token",
         "Content-Type" to "application/json"
     ),
-    body = """{"event":"app_opened","timestamp":${System.currentTimeMillis()}}""",
+    body = """{"event":"app_opened","timestamp":$nowMs}""",
     timeoutMs = 30000
 )
 
@@ -141,17 +139,13 @@ scheduler.enqueue(
 )
 ```
 
-**Performance**:
-- Memory: ~2-3MB RAM
-- Startup: <50ms
-
 **Supported Methods**: GET, POST, PUT, DELETE, PATCH
 
 ---
 
 ### 2. HttpSyncWorker
 
-**Purpose**: JSON synchronization (POST/GET JSON data with response)
+**Purpose**: Send JSON, or trigger a sync on the server. The response body is discarded, only the status is used
 
 **Use Cases**:
 - Data synchronization
@@ -162,7 +156,7 @@ scheduler.enqueue(
 **Configuration**:
 ```kotlin
 val requestBody = buildJsonObject {
-    put("lastSyncTime", System.currentTimeMillis() - 3600000)
+    put("lastSyncTime", lastSyncMs)
     put("deviceId", "device-123")
 }
 
@@ -185,13 +179,9 @@ scheduler.enqueue(
 )
 ```
 
-**Performance**:
-- Memory: ~3-5MB RAM
-- Startup: <50ms
-- Default timeout: 60 seconds
-
 **Features**:
-- Automatic JSON content-type
+- Sets `Content-Type: application/json`
+- Default timeout: 60 seconds
 
 ---
 
@@ -228,13 +218,9 @@ scheduler.enqueue(
 )
 ```
 
-**Performance**:
-- Memory: ~3-5MB RAM (constant, regardless of file size)
-- Supports files: up to 50 MB (`SecurityValidator.MAX_RESPONSE_BODY_SIZE`)
-- Default timeout: 5 minutes
-
 **Features**:
-- Streaming downloads (no memory spikes)
+- Files up to 50 MB (`SecurityValidator.MAX_RESPONSE_BODY_SIZE`), streamed to disk
+- Default timeout: 5 minutes
 - Resumes after an interruption, if the file on the server is still the same (`Range`, `If-Range`)
 - Optional checksum, bandwidth limit, HMAC signature and token refresh
 - Atomic file operations (writes to `.partial`, then renames)
@@ -280,21 +266,53 @@ scheduler.enqueue(
 )
 ```
 
-**Performance**:
-- Memory: ~5-7MB RAM
-- Default timeout: 2 minutes
-
 **Features**:
-- Multipart/form-data encoding
-- Auto MIME type detection (40+ file types)
-- Additional form fields support
-- Custom filename support
-
-**Supported MIME Types**: Images (jpg, png, gif, webp, heic), Videos (mp4, mov, avi, webm), Audio (mp3, wav, ogg), Documents (pdf, doc, xls, ppt), Archives (zip, tar, gz, 7z)
+- Files up to 10 MB, streamed from disk as multipart/form-data
+- Additional form fields and a custom file name
+- `mimeType` is sent as you set it. It is not detected from the file; without it, the type is
+  `application/octet-stream`
+- Default timeout: 2 minutes
 
 ---
 
-### 5. FileCompressionWorker
+### 5. ParallelHttpDownloadWorker
+
+**Purpose**: Download one file in several parts at the same time. Without support for ranges on the server, it downloads
+the file as a whole.
+
+```kotlin
+val config = ParallelHttpDownloadConfig(
+    url = "https://example.com/video.mp4",
+    savePath = "$filesDir/video.mp4",
+    numChunks = 4 // 1 to 16
+)
+```
+
+Files up to 50 MB. Default timeout: 10 minutes.
+
+---
+
+### 6. ParallelHttpUploadWorker
+
+**Purpose**: Upload several files, each in a request of its own.
+
+```kotlin
+val config = ParallelHttpUploadConfig(
+    url = "https://api.example.com/upload",
+    files = listOf(
+        ParallelUploadFile(filePath = "$filesDir/1.jpg", mimeType = "image/jpeg"),
+        ParallelUploadFile(filePath = "$filesDir/2.jpg", mimeType = "image/jpeg")
+    ),
+    maxConcurrent = 3, // 1 to 16
+    maxRetries = 1     // for each file, 0 to 5
+)
+```
+
+Files up to 10 MB each. Default timeout: 5 minutes.
+
+---
+
+### 7. FileCompressionWorker
 
 **Purpose**: Compress files/directories into ZIP archives
 
@@ -329,11 +347,8 @@ scheduler.enqueue(
 )
 ```
 
-**Performance**:
-- Memory: Platform-dependent
-- Compression levels: low (fast), medium (balanced), high (best)
-
 **Features**:
+- Compression levels: low (fast), medium (balanced), high (smallest)
 - Recursive directory compression
 - Exclude patterns (*.tmp, .DS_Store, etc.)
 - Optional source deletion
@@ -345,32 +360,29 @@ scheduler.enqueue(
 
 ---
 
+### 8. IosBackgroundDownloadWorker and 9. IosBackgroundUploadWorker
+
+**Purpose**: Hand a transfer to iOS, which continues it while the app is suspended or ended by the system. iOS only, and
+experimental. They return `Success` when iOS has accepted the transfer, not when it is done. Setup and limits:
+[iOS Background URL Sessions](IOS_BACKGROUND_URL_SESSION.md).
+
+---
+
 ## Security Features
 
-All workers include built-in security validation:
+- **URLs:** only `http://` and `https://`, and no private, local or cloud metadata addresses. The HTTP workers also check
+  every redirect. The two iOS background workers check only the first URL.
+- **File paths:** `..` and system directories such as `/etc` are refused.
+- **Sizes:** request bodies and uploads up to 10 MB, downloads up to 50 MB. A transfer stops at the limit.
+- **Logs:** the HTTP workers log URLs without the query string. The iOS background workers log the whole URL at `INFO`.
 
-### URL Validation
-- Only http:// and https:// schemes allowed
-- Prevents file:// and other dangerous schemes
-
-### File Path Validation
-- Prevents path traversal attacks (../)
-- Validates absolute paths
-
-### Size Limits
-- Request body: 10MB max
-- Response body: 50MB max (logged)
-
-### Safe Logging
-- URLs sanitized (no query params logged)
-- Request/response bodies truncated
-- Sensitive data redacted
+Details: [Threat Model](THREAT_MODEL.md).
 
 ---
 
 ## Configuration Reference
 
-Every HTTP config also takes `hmacSigning: HmacSigningConfig?` and `tokenRefresh: TokenRefreshConfig?`
+Parameters with a default are optional. Every HTTP config also takes `hmacSigning: HmacSigningConfig?` and `tokenRefresh: TokenRefreshConfig?`
 (all of them since v3.5.2, before that only `HttpRequestConfig`). Upload configs reject
 `signBody = true`, because the body is streamed. These values are stored with the task input in
 plain text — see [Secrets in task input](./THREAT_MODEL.md#secrets-in-task-input).
@@ -401,12 +413,15 @@ data class HttpSyncConfig(
 ```kotlin
 data class HttpDownloadConfig(
     val url: String,                          // Required: http:// or https://
-    val savePath: String,                     // Required: absolute path
-    val headers: Map<String, String>? = null, // Optional headers
+    val savePath: String,                     // Required: use an absolute path
+    val headers: Map<String, String>? = null,
     val timeoutMs: Long = 300000,             // Default: 5 minutes
-    val maxBytesPerSecond: Long? = null       // Optional bandwidth cap (v3.4+); null = unlimited
-    // resumable, maxBytes, expectedChecksum, checksumAlgorithm, onDuplicate also exist —
-    // see the KDoc on HttpDownloadConfig for the full v2.5+ field set.
+    val resumable: Boolean = true,            // Continue an interrupted download
+    val maxBytes: Long? = null,               // A lower limit than 50 MB
+    val expectedChecksum: String? = null,     // Hex
+    val checksumAlgorithm: ChecksumAlgorithm = ChecksumAlgorithm.SHA256,
+    val onDuplicate: DuplicatePolicy = DuplicatePolicy.OVERWRITE,
+    val maxBytesPerSecond: Long? = null       // Bandwidth limit (v3.4+); null = unlimited
 )
 ```
 
@@ -415,7 +430,7 @@ data class HttpDownloadConfig(
 data class HttpUploadConfig(
     val url: String,                          // Required: http:// or https://
     val filePath: String,                     // Required: file to upload
-    val fileFieldName: String,                // Required: form field name
+    val fileFieldName: String = "file",       // Form field name
     val fileName: String? = null,             // Optional: custom filename
     val mimeType: String? = null,             // Optional: application/octet-stream if null
     val headers: Map<String, String>? = null, // Optional headers
@@ -433,6 +448,36 @@ data class FileCompressionConfig(
     val compressionLevel: String = "medium",  // low, medium, high
     val excludePatterns: List<String>? = null, // Optional: *.tmp, .DS_Store
     val deleteOriginal: Boolean = false       // Delete source after compress
+    // allowIosUncompressedFallback also exists, but has been ignored since v3.2.0
+)
+```
+
+### ParallelHttpDownloadConfig
+```kotlin
+data class ParallelHttpDownloadConfig(
+    val url: String,
+    val savePath: String,
+    val numChunks: Int = 4,                   // 1 to 16
+    val headers: Map<String, String>? = null,
+    val timeoutMs: Long = 600_000,            // Default: 10 minutes
+    val expectedChecksum: String? = null,
+    val checksumAlgorithm: ChecksumAlgorithm = ChecksumAlgorithm.SHA256,
+    val skipExisting: Boolean = false,
+    val maxBytesPerSecond: Long? = null
+)
+```
+
+### ParallelHttpUploadConfig
+```kotlin
+data class ParallelHttpUploadConfig(
+    val url: String,
+    val files: List<ParallelUploadFile>,      // filePath, fieldName = "file", fileName, mimeType
+    val headers: Map<String, String>? = null,
+    val fields: Map<String, String>? = null,
+    val maxConcurrent: Int = 3,               // 1 to 16
+    val maxRetries: Int = 1,                  // For each file, 0 to 5
+    val timeoutMs: Long = 300_000,            // Default: 5 minutes
+    val maxBytesPerSecond: Long? = null
 )
 ```
 
@@ -440,26 +485,12 @@ data class FileCompressionConfig(
 
 ## Testing
 
-### Run Unit Tests
-```bash
-./gradlew :kmpworker:testDebugUnitTest
-```
-
-### Test Coverage
-- Configuration validation: 100%
-- Serialization/deserialization: 100%
-- Worker factory: 100%
-- Security validation: 100%
-
-### Integration Tests
-For full integration tests (HTTP, file I/O), use platform-specific test suites:
+In your app, use `FakeBackgroundTaskScheduler` from `kmpworker-testing` to check what you schedule. To run the library's
+own tests of these workers:
 
 ```bash
-# Android integration tests
-./gradlew :kmpworker:connectedAndroidTest
-
-# iOS integration tests
-./gradlew :kmpworker:iosTest
+./gradlew :kmpworker:testDebugUnitTest :kmpworker-http:testDebugUnitTest
+./gradlew :kmpworker:iosSimulatorArm64Test :kmpworker-http:iosSimulatorArm64Test
 ```
 
 ---
@@ -492,6 +523,9 @@ Set appropriate timeouts based on operation:
 - Sync operations: 60 seconds
 - Downloads: 5+ minutes
 - Uploads: 2+ minutes
+
+On iOS, a task is stopped after 25 seconds, or 120 seconds in a chain, whatever `timeoutMs` says. Use the background
+workers for longer transfers.
 
 ### 5. Progress Tracking
 The download and upload workers report progress. Collect it from `TaskProgressBus`.
@@ -559,27 +593,27 @@ Register the HTTP workers with `HttpWorkerRegistry` (see "Quick Start" above).
 
 ### Worker not found
 ```
-Error: Worker class not found: HttpRequestWorker
+Worker not found: HttpRequestWorker
 ```
 **Solution**: Ensure your `AndroidWorkerFactory` / `IosWorkerFactory` delegates to `HttpWorkerRegistry` (for HTTP workers) and `BuiltinWorkerRegistry` (for `FileCompressionWorker`) as shown in Quick Start above.
 
 ### Network error
 ```
-Error: HTTP request failed: Connection refused
+HTTP request failed: Connection refused
 ```
 **Solution**: Check `requiresNetwork = true` in constraints. Verify URL is reachable.
 
 ### File not found
 ```
-Error: File does not exist: /storage/file.jpg
+File does not exist: /storage/file.jpg
 ```
 **Solution**: Verify file path is correct and file exists. Check file permissions.
 
 ### Timeout error
 ```
-Error: Request timed out
+HTTP request failed: Request timeout has expired
 ```
-**Solution**: Increase `timeoutMs` in config. Check network speed.
+**Solution**: Increase `timeoutMs` in config, within the limits of iOS (see "Timeouts" above). Check network speed.
 
 ---
 
@@ -595,7 +629,7 @@ A: They support custom headers (Bearer tokens, API keys), HMAC signatures (`hmac
 A: Yes, `HttpDownloadWorker` does it by itself. Uploads start again from the beginning.
 
 **Q: Can I use workers without network?**
-A: Only FileCompressionWorker works offline. HTTP workers require network connectivity.
+A: Only `FileCompressionWorker`. All others need a network.
 
 **Q: How do I handle worker failures?**
 A: See "Error Handling" above.

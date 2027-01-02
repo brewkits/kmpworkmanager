@@ -3,8 +3,9 @@
 Android 14 (API 34) makes the `foregroundServiceType` mandatory for every
 foreground service. Android 15 (API 35) introduces a new type
 `mediaProcessing` specifically for image/video transcoding workloads. If your
-worker declares the wrong type, the OS throws
-`ForegroundServiceStartNotAllowedException` at runtime — no build-time warning.
+worker uses a type that the manifest does not declare, or whose permission is missing, the start fails at
+runtime with an exception such as `SecurityException` — no build-time warning. The library then tries a one-time task again, up to
+`maxRetries`, and runs a periodic task without the foreground service.
 
 This guide pins down the right type per camera-app workload, plus the manifest
 snippets you need to paste into the host app.
@@ -26,8 +27,8 @@ Wrong-type symptoms in production:
 
 - Android 14+ device, `dataSync` declared but `mediaProjection` actually used →
   `SecurityException: Starting FGS with type mediaProjection ... requires permissions`.
-- Android 15+ device, image compression with `dataSync` → still runs, but Play
-  Store policy review flags the app for misusing the type. Use `mediaProcessing`.
+- Android 15+ device, image compression with `dataSync` → still runs, but the type does not describe the work, and
+  Google Play asks you to declare what each type is used for. Use `mediaProcessing`.
 - `dataSync` on a 6+ hour upload — Android 15 limits `dataSync` to 6 hours of
   cumulative runtime per 24h window. Heavy nightly sync workloads hit this.
 
@@ -174,9 +175,9 @@ that any of your workers might use:
 android:foregroundServiceType="dataSync|mediaProcessing|camera|connectedDevice"
 ```
 
-The OS picks the intersection of the manifest declaration AND the type passed
-to `ForegroundInfo`. Declaring extras in the manifest is harmless; missing one
-is a crash.
+The type passed to `ForegroundInfo` has to be among those in the manifest, or the
+start fails. Declare only types that your workers use: from Android 14, each one needs
+its permission, and Google Play asks what it is for.
 
 ## 6. Testing
 

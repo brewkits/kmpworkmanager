@@ -162,12 +162,14 @@ class ChainExecutor(
 
     companion object {
         /**
-         * Default timeout for individual tasks (20 seconds)
+         * 20 seconds, the limit of a task with [BGTaskType.APP_REFRESH]. Not used by the executor itself:
+         * with [BGTaskType.PROCESSING], the default, a task has 120 seconds.
          */
         const val TASK_TIMEOUT_MS = 20_000L
 
         /**
-         * Default maximum time for chain execution (50 seconds)
+         * Not used by the executor itself. A run has 300 seconds with [BGTaskType.PROCESSING], the default,
+         * and 25 seconds with [BGTaskType.APP_REFRESH].
          */
         const val CHAIN_TIMEOUT_MS = 50_000L
 

@@ -39,7 +39,7 @@ CI publishes the same HTML as a downloadable artifact on every push to `main`
 
 **Kover cannot instrument Kotlin/Native.** It works by instrumenting JVM bytecode, and
 `iosMain` never becomes JVM bytecode. So the largest and most intricate part of this library
-— roughly 12,200 lines implementing the queue, chain executor, file storage and BGTask
+— roughly 12,300 lines implementing the queue, chain executor, file storage and BGTask
 integration that exist *because* iOS has no WorkManager — has **no line-coverage number at
 all**.
 
@@ -50,8 +50,9 @@ What can be said about it factually:
   `QA_PersistenceResilienceTest` (a 100-step chain killed at step 50 resumes at exactly step
   50), `AppendOnlyQueueCrcCorruptionTest`, `QueueCorruptionTest`,
   `QA_IosChainReplaceConcurrencyTest`, `IosRaceConditionTest`, `GracefulShutdownTest`.
-- Two stress tests (`IosStorageStressTest`, `IosDynamicTaskDispatcherTest`) are excluded from
-  the default run because they are flaky on constrained CI runners.
+- Three of them are stress tests that return at once unless `KMP_RUN_STRESS_TESTS=1` is set, because they are
+  sensitive to the load of the machine: one each in `IosStorageStressTest`, `IosDynamicTaskDispatcherTest` and
+  `StoragePerformanceAndStressTest`.
 
 What **cannot** be said: any percentage. A test count is not coverage — it says nothing about
 which branches are reached.

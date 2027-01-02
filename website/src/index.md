@@ -6,7 +6,7 @@ titleTemplate: Resilient Background Scheduling for Kotlin Multiplatform
 hero:
   name: "KMP WorkManager"
   text: "Background execution — including the parts iOS makes hard."
-  tagline: "Unified Android WorkManager 2.10.5 & iOS BGTaskScheduler engine with CRC32 step-persisted task chains, adaptive time-budget guards, KSP codegen, and a zero-Ktor core."
+  tagline: "One API over Android WorkManager 2.10.5 and iOS BGTaskScheduler, with step-persisted task chains, a time-budget guard on iOS, KSP codegen, and a zero-Ktor core."
   image:
     src: /assets/logo.svg
     alt: KMP WorkManager
@@ -25,17 +25,17 @@ hero:
 features:
   - icon: 🔗
     title: Step-Persisted Task Chains
-    details: Multi-step chains persist execution progress on both platforms with CRC32 binary queue verification and OverwritingInputMerger data passing. Interrupted at step 47 on iOS? The next BGTask resumes at step 47.
+    details: Multi-step chains keep their progress on both platforms and pass output from step to step. Android uses WorkManager; iOS uses files and a queue with CRC32 checksums. Interrupted at step 47 on iOS? A later BGTask starts again at step 47.
     link: /guide/task-chains
     linkText: Task Chains Guide
   - icon: ⏱️
     title: Adaptive iOS Time-Budget Guard
-    details: Prevents 0x8BADF00D watchdog kills and BGTask credit throttling by reserving adaptive cleanup buffers (85%/70% normal, 75%/50% in Low Power Mode) with sub-second AtomicInt shutdown.
+    details: Helps a chain run end before iOS kills the app. It uses 85% of its time limit, less if clean-up is slow or Low Power Mode is on. When iOS ends the run early, the library stops the work and completes the BGTask within about 3 seconds.
     link: /guide/IOS_BGTASK_LIMITS
     linkText: iOS Hard Limits
   - icon: 🧭
     title: 2-ID Dynamic Task Dispatcher
-    details: Register just two identifiers in Info.plist once (kmp_master_dispatcher_task & kmp_chain_executor_task) and schedule unlimited dynamic runtime task IDs, tags, and deadlines.
+    details: Register just two identifiers in Info.plist once (kmp_master_dispatcher_task & kmp_chain_executor_task) and schedule tasks with any ID you create at runtime, with tags and deadlines.
     link: /guide/ios-dynamic-task-scheduling
     linkText: Dynamic Dispatcher
   - icon: 🧩
@@ -45,7 +45,7 @@ features:
     linkText: 9 Built-in Workers
   - icon: 🛡️
     title: SSRF, HMAC-SHA256 & SPKI Pinning
-    details: Built-in network workers block private CIDRs, CGNAT, and cloud IMDS on every redirect hop, sign requests with HMAC-SHA256, deduplicate 401 token refreshes, and verify SPKI SHA-256 pins.
+    details: The HTTP workers block private CIDRs, CGNAT, and cloud IMDS on every redirect hop, sign requests with HMAC-SHA256, refresh a token once after a 401, and verify SPKI SHA-256 pins.
     link: /guide/THREAT_MODEL
     linkText: Threat Model
   - icon: 🧪
@@ -75,7 +75,7 @@ features:
   </picture>
 </div>
 
-## Write Once in `commonMain`, Survive Process Death Everywhere
+## Write Once in `commonMain`, Survive Process Death on Both Platforms
 
 ::: code-group
 
@@ -95,6 +95,10 @@ scheduler.observeTaskState("transcode-pipeline").collect { state ->
 ```
 
 ```kotlin [build.gradle.kts]
+plugins {
+    id("com.google.devtools.ksp") // the version for your Kotlin version
+}
+
 kotlin {
     sourceSets {
         commonMain.dependencies {
@@ -116,11 +120,14 @@ dependencies {
 ```
 
 ```kotlin [Unit Test (commonTest)]
-val fakeScheduler = FakeBackgroundTaskScheduler()
-myViewModel.scheduleSync(fakeScheduler)
+@Test
+fun syncIsScheduled() = runTest {
+    val fakeScheduler = FakeBackgroundTaskScheduler()
+    SyncRepository(fakeScheduler).scheduleSync() // your code
 
-assertEquals(1, fakeScheduler.enqueuedTasks.size)
-assertEquals("SyncWorker", fakeScheduler.enqueuedTasks.first().workerClassName)
+    assertEquals(1, fakeScheduler.enqueuedTasks.size)
+    assertEquals("SyncWorker", fakeScheduler.enqueuedTasks.first().workerClassName)
+}
 ```
 
 :::

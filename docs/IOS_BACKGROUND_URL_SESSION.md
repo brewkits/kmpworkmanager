@@ -7,7 +7,7 @@ this by itself because iOS only delivers relaunch events to the app's `AppDelega
 ## Why a background URL session
 
 `BGTaskScheduler` (the default path used by every other worker in this library) gives
-you ~30 s of wall-clock time per wake. That is fine for an API call, a small thumbnail,
+you about 30 s (`BGAppRefreshTask`) or some minutes (`BGProcessingTask`) per wake. That is fine for an API call, a small thumbnail,
 or a metadata sync. It is **not** fine for a 500 MB raw photo or a multi-minute video
 on cellular.
 
@@ -55,8 +55,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 }
 ```
 
-If you forget this, iOS will not relaunch your app to deliver completion events and the
-downloads will appear to "stall forever".
+Without this, the library does not reconnect to the session when iOS relaunches your app in the background. The
+result then arrives only when a later transfer uses the same `sessionIdentifier`.
 
 ### 2. Enqueue with `IosBackgroundDownloadWorker`
 
@@ -67,7 +67,6 @@ val config = IosBackgroundDownloadConfig(
     url = "https://cdn.example.com/raw/IMG_9999.dng",
     savePath = "$documents/IMG_9999.dng",
     sessionIdentifier = "com.example.cameraapp.bg.raw-import",
-    isDiscretionary = false,        // start ASAP
     allowsCellularAccess = false,   // wait for Wi-Fi
     headers = mapOf("Authorization" to "Bearer $token")
 )
@@ -99,19 +98,25 @@ events that fired while the app was dead.
 
 Unlike `HttpDownloadWorker`, the worker itself does **not** wait for the bytes to land.
 It returns `Success` as soon as the OS accepts the request. To know when the file
-actually appears on disk:
+actually appears on disk, listen for a second event with the same `taskName`. The first one only says that the
+transfer was queued, so leave it out:
 
 ```kotlin
 TaskEventBus.events
     .filter { it.taskName == "IosBackgroundDownloadWorker" }
+    .filterNot { it.message.startsWith("Background download queued") }
     .collect { event ->
         if (event.success) { // the server answered 2xx; before 3.5.2 any answer counted
-            // event.message includes the resolved savePath
+            // event.message is "Background download saved to <savePath>"
         } else {
             // Reschedule, surface to the user, etc.
         }
     }
 ```
+
+For an upload, the messages are `Background upload queued …` and `Background upload completed`. The event carries no
+task ID, and only a successful download names its file. If several transfers can run at once, check the files
+themselves.
 
 ## Uploads (v3.4.0+)
 
@@ -151,7 +156,8 @@ session identifier can multiplex both directions safely.
 Both `IosBackgroundDownloadConfig` and `IosBackgroundUploadConfig` accept a
 `sharedContainerIdentifier` (an App Group id, `group.<bundleId>...`). Setting it
 configures the underlying `NSURLSessionConfiguration` so a Share/Widget Extension in the
-same App Group can also observe or initiate transfers on that session.
+same App Group can also observe or initiate transfers on that session. It takes effect when the session is created,
+so use the same value for every transfer of one `sessionIdentifier`.
 
 **It does not share the library's record of those transfers.** That follows
 `KmpWorkManager.initialize(appGroupIdentifier = ...)` instead (v3.5.2+): with it set, the state
@@ -177,11 +183,12 @@ Without `kmpworkmanager-http`, implement `IosServerTrustGate` and assign it to
 
 | Behaviour | Notes |
 |---|---|
-| Single delegate queue per session | The library uses one `NSOperationQueue` per session identifier. Two `enqueueDownload` calls with the same `sessionIdentifier` share the queue. |
-| Discretionary downloads | When `isDiscretionary = true`, iOS may delay the start by hours (waits for Wi-Fi + charging). Useful for non-urgent media backup. |
-| Per-task timeout | The library forwards `timeoutMs` to `NSURLRequest.setTimeoutInterval`. The system daemon may extend it on its own retry path; treat it as a lower bound. |
-| Foreground / background priority | When the app is foreground, the system runs the session at normal priority. When background, the daemon applies its own throttling. |
-| File destination | Completed downloads land at the configured `savePath` via `NSFileManager.moveItemAtURL`. Any pre-existing file is removed first. |
+| Single delegate queue per session | Two transfers with the same `sessionIdentifier` share one serial queue for their callbacks. |
+| Discretionary downloads | `isDiscretionary` has no effect at the moment: every session is created as non-discretionary. iOS itself may still treat a transfer that was started in the background as discretionary. |
+| Logging | The full URL of a transfer, including its query string, is logged at `INFO`. For presigned URLs, set `logLevel` to `WARN`. |
+| Redirects | The URL is checked before the transfer starts. iOS follows redirects of background sessions without asking, so their targets are not checked. |
+| Per-task timeout | The library forwards `timeoutMs` to `NSURLRequest.setTimeoutInterval`. The daemon retries on its own, so a transfer can take longer in total. |
+| File destination | Completed downloads land at the configured `savePath`. An existing file is replaced in one step, and only after a 2xx answer. |
 | Authentication challenges | TLS pins set with `HttpClientProvider.configurePinning()` apply (v3.5.2+) — see [TLS pinning](#tls-pinning-v352). Every other challenge gets the system's default handling, so Basic / Digest credentials still have to go in `headers`. |
 
 ## Operational checklist
@@ -189,12 +196,10 @@ Without `kmpworkmanager-http`, implement `IosServerTrustGate` and assign it to
 - [ ] `application(_:handleEventsForBackgroundURLSession:completionHandler:)` is implemented.
 - [ ] Each distinct background workload has its own `sessionIdentifier` (don't reuse one
       identifier for unrelated downloads — completion events get mingled).
-- [ ] `Info.plist` has `UIBackgroundModes` containing `fetch` (or `processing`) so iOS
-      grants the relaunch budget. (Many apps already have this for `BGTaskScheduler`.)
 - [ ] Consumer subscribes to `TaskEventBus` early in the launch sequence — events fired
       during a relaunch arrive before the rest of the UI is mounted.
-- [ ] Optionally call `IosBackgroundUrlSessionManager.sweepStaleStateOnLaunch()` from
-      `didFinishLaunchingWithOptions` so abandoned state entries (downloads iOS gave up
+- [ ] Optionally call `IosBackgroundUrlSessionManager.shared.sweepStaleStateOnLaunch()` (`suspend`, so
+      `await` it in a `Task`) from `didFinishLaunchingWithOptions` so abandoned state entries (downloads iOS gave up
       on after more than 7 days) are cleaned out. Without this, the state file grows
       slowly but unboundedly across years of installs.
 
@@ -207,7 +212,8 @@ in-memory map is empty. Before v2.5.0 this exact bug caused completed downloads
 to be silently orphaned in `NSTemporaryDirectory`.
 
 v2.5.0 backs the mapping with a JSON file at
-`<AppSupport>/dev.brewkits.kmpworkmanager/bg_url_session_state.json`. The flow:
+`<AppSupport>/dev.brewkits.kmpworkmanager/bg_url_session_state.json`, or in the App Group
+container if `appGroupIdentifier` is set. The flow:
 
 ```
 Time t=0    enqueueDownload() called
@@ -239,14 +245,14 @@ Time t=N+M  Download finishes
             Entry removed from store
 ```
 
-The synchronous disk read in step 4 is critical — iOS deletes the temporary
+The synchronous disk read (`getSync`) is critical — iOS deletes the temporary
 download file the moment the delegate method returns, so the move must finish
 before the function exits. The store uses atomic writes (`writeToURL(atomically: true)`),
 so a power loss mid-write keeps the previous version of the JSON file rather
 than leaving a half-written one.
 
 If the JSON file gets wiped between enqueue and completion (user reinstalls
-the app, "Reset Settings", disk repair), the library logs a warning and the
+the app), the library logs a warning and the
 file is intentionally orphaned — that's the price of self-healing rather than
 crashing on missing state.
 

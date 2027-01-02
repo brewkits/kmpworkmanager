@@ -36,12 +36,13 @@ interface IosWorker : dev.brewkits.kmpworkmanager.background.domain.Worker {
      * Return type changed from Boolean to WorkerResult
      *
      * **Important**: This method has timeout protection:
-     * - Chain tasks: 20 seconds per task (ChainExecutor.TASK_TIMEOUT_MS)
-     * - Total chain execution: 50 seconds (ChainExecutor.CHAIN_TIMEOUT_MS)
+     * - Single tasks: 25 seconds (SingleTaskExecutor.DEFAULT_TIMEOUT_MS)
+     * - Chain tasks: 120 seconds per task, 300 seconds per run with the executor that
+     *   `KmpWorkManager.initialize` creates (20 and 25 seconds with BGTaskType.APP_REFRESH)
      *
      * **Note**: iOS BGTask limits:
-     * - BGAppRefreshTask: ~30 seconds (actual limit, system-controlled)
-     * - BGProcessingTask: ~60 seconds (actual limit, system-controlled)
+     * - BGAppRefreshTask: ~30 seconds (system-controlled)
+     * - BGProcessingTask: usually some minutes (system-controlled)
      * - Both are subject to iOS expiration handler which may fire earlier
      *
      * @param input Optional input data passed from scheduler.enqueue()

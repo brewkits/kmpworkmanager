@@ -30,7 +30,7 @@
   &nbsp;·&nbsp;
   <a href="#why-kmp-workmanager"><b>Architecture</b></a>
   &nbsp;·&nbsp;
-  <a href="#built-in-workers"><b>Built-in Workers</b></a>
+  <a href="#built-in-workers--security"><b>Built-in Workers</b></a>
   &nbsp;·&nbsp;
   <a href="#testing"><b>Testing</b></a>
 </p>
@@ -76,9 +76,9 @@ scheduler.beginWith(TaskRequest("DownloadWorker", inputJson = """{"url":"$fileUr
 |---|---|---|---|
 | **Dynamic Task IDs on iOS** | ❌ Every ID hardcoded in `Info.plist` | ❌ Manual `Info.plist` per task | ✅ **2-ID Master Dispatcher** routes unlimited runtime IDs |
 | **Multi-Step Chain Recovery** | Android only (`WorkContinuation`) | ❌ Restarts from step 0 or unsupported | ✅ **Step-level persistence** + `OverwritingInputMerger` parity |
-| **iOS Time-Budget Protection** | Manual `expirationHandler` | ❌ Easy to hit `0x8BADF00D` / budget penalty | ✅ **Adaptive guard** (`85%/70%`, `75%/50%` in Low Power Mode) + `AtomicInt` shutdown |
-| **Queue Integrity on Disk** | SQLite on Android; none on iOS | `NSUserDefaults` (O(N) RAM, corruptible) | ✅ **Append-only binary queue** with per-record **CRC32** & Okio `O(1)` streaming |
-| **Stale-Work Deadlines** | ❌ Runs late anyway | ❌ Unsupported | ✅ **`deadlineMs`** skips expired tasks (`ExecutionStatus.SKIPPED`) without retry |
+| **iOS Time-Budget Protection** | Manual `expirationHandler` | ❌ Easy to hit `0x8BADF00D` / budget penalty | ✅ **Adaptive guard** (`85%/70%`, `75%/50%` in Low Power Mode), then a stop within about 3 s when iOS ends the run |
+| **Queue Integrity on Disk** | SQLite on Android; none on iOS | `NSUserDefaults` (O(N) RAM, corruptible) | ✅ **Append-only binary queue** on iOS with a **CRC32** per record; WorkManager's SQLite on Android |
+| **Stale-Work Deadlines** | ❌ Runs late anyway | ❌ Unsupported | ✅ **`deadlineMs`** skips expired tasks without retry |
 | **Network Dependency Footprint** | None | Often bundles a fixed Ktor version | ✅ **Zero-Ktor core**; opt into `kmpworkmanager-http` (Ktor `3.1.1`) only if needed |
 | **Built-in HTTP Security** | DIY | DIY | ✅ **SSRF guard**, per-hop redirect check, **HMAC-SHA256**, **401 refresh**, **SPKI TLS pins** |
 | **Compile-Time Registration & Tests** | Reflection on Android; manual on iOS | Manual string switches | ✅ **`@Worker` KSP codegen** (`Info.plist` check) + **`FakeBackgroundTaskScheduler`** |
@@ -220,6 +220,8 @@ Write business logic once in `commonMain`, then annotate lightweight platform wr
 import dev.brewkits.kmpworkmanager.background.domain.Worker
 import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
 import dev.brewkits.kmpworkmanager.background.domain.WorkerResult
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class SyncWorker : Worker {
     override suspend fun doWork(input: String?, env: WorkerEnvironment): WorkerResult {
@@ -227,7 +229,7 @@ class SyncWorker : Worker {
         database.upsert(items)
         return WorkerResult.Success(
             message = "Synced ${items.size} items",
-            data = mapOf("count" to items.size.toString())
+            data = buildJsonObject { put("count", items.size) }
         )
     }
 }

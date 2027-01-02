@@ -26,8 +26,8 @@ user waits for, anything that must not be lost.
 
 ## Keep tasks short
 
-A task has 25 seconds, a task of a chain 20. Aim for less, as old devices and slow networks need more time than
-yours.
+A task has 25 seconds, a task of a chain 120, and iOS can stop either earlier. Aim for 20 seconds or less, as old
+devices and slow networks need more time than yours.
 
 ```kotlin
 // ❌ 75 seconds: never finishes, and starts from the beginning each time

@@ -44,7 +44,7 @@ import dev.brewkits.kmpworkmanager.workers.builtins.FileCompressionWorker
  *
  * **HTTP workers are NOT included here.** "HttpRequestWorker", "HttpSyncWorker",
  * "HttpDownloadWorker", "HttpUploadWorker", and the parallel variants live in the separate
- * `kmpworker-http` Gradle module/artifact and its own `HttpWorkerRegistry` (see the class
+ * `kmpworkmanager-http` artifact and its own `HttpWorkerRegistry` (see the class
  * doc above) — depend on that module and use `CompositeWorkerFactory(HttpWorkerRegistry,
  * BuiltinWorkerRegistry, ...)` (or your own factory) to get both.
  */

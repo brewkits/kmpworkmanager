@@ -43,7 +43,7 @@ What is and is not defended, with the test behind each claim: [THREAT_MODEL.md](
 
 ### 🛡️ SSRF Protection
 
-All built-in network workers (`HttpRequestWorker`, `HttpDownloadWorker`, `ParallelHttpDownloadWorker`, `HttpUploadWorker`, `ParallelHttpUploadWorker`, `HttpSyncWorker`, `IosBackgroundDownloadWorker`, `IosBackgroundUploadWorker`) enforce SSRF validation before dispatch and on every redirect hop:
+All built-in network workers (`HttpRequestWorker`, `HttpDownloadWorker`, `ParallelHttpDownloadWorker`, `HttpUploadWorker`, `ParallelHttpUploadWorker`, `HttpSyncWorker`, `IosBackgroundDownloadWorker`, `IosBackgroundUploadWorker`) check the URL before they start. The HTTP workers also check every redirect. The two iOS background workers cannot, because iOS follows redirects of background sessions itself:
 
 **Blocked Targets:**
 - **Localhost & Unspecified**: `localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0/8`, `::`, decimal/octal/hex IP encodings, multi-`@` RFC 3986 `UserInfo` tricks
@@ -56,30 +56,25 @@ All built-in network workers (`HttpRequestWorker`, `HttpDownloadWorker`, `Parall
 
 **Implementation:**
 ```kotlin
-// All HTTP workers validate URLs before making requests
+// What the workers do before a request
 if (!SecurityValidator.validateURL(url)) {
     return WorkerResult.Failure("Invalid or unsafe URL")
 }
 ```
 
-**Test Coverage:** 50+ test cases verify SSRF protection
-
 ### 🔒 Resource Limits
 
 **File Upload Protection:**
 - Maximum size: 10MB
-- Clear error messages on oversized files
-- Prevents OOM crashes
+- The file is streamed, not loaded into memory
 
 **Request/Response Limits:**
 - Request body: 10MB maximum
-- Response body: 50MB maximum
+- Downloads and token responses: 50MB maximum. The transfer stops at the limit
 - Fixed, see the constants in `SecurityValidator`
 
 **HTTP Client Management:**
-- Automatic cleanup in finally blocks
-- Prevents resource leaks
-- Proper connection pooling
+- All HTTP workers share one client and its connections
 
 ### 🔐 Data Protection
 
@@ -93,9 +88,12 @@ SecurityValidator.sanitizedURL("https://api.com?key=secret")
 SecurityValidator.truncateForLogging(longString, maxLength = 200)
 ```
 
+The HTTP workers log URLs this way. The iOS background workers log the whole URL at `INFO`: for presigned URLs, set
+`logLevel` to `WARN`.
+
 **File Path Validation:**
 ```kotlin
-// Prevents path traversal attacks
+// Refuses "..", also encoded, and system directories such as /etc
 SecurityValidator.validateFilePath("/safe/path") // ✅ true
 SecurityValidator.validateFilePath("../etc/passwd") // ❌ false
 ```
@@ -135,8 +133,7 @@ val userProvidedUrl = getUserInput() // ⚠️ DANGEROUS
 **DO:**
 ```kotlin
 // Validate file paths
-val sanitizedPath = userPath.replace("..", "")
-if (SecurityValidator.validateFilePath(sanitizedPath)) {
+if (SecurityValidator.validateFilePath(userPath)) {
     // Proceed with file operation
 }
 ```
@@ -151,18 +148,19 @@ val file = File(userProvidedPath) // ⚠️ Path traversal risk
 
 **DO:**
 ```kotlin
-// Use encrypted storage for sensitive data
-val encryptedData = encrypt(sensitiveInfo)
+// Task input is stored in plain text. Keep the secret in the Keychain or Keystore and pass a reference
 scheduler.enqueue(
+    id = "secure-upload",
+    trigger = TaskTrigger.OneTime(),
     workerClassName = "SecureUploadWorker",
-    inputJson = """{"data":"$encryptedData"}"""
+    inputJson = """{"credentialId":"$credentialId"}"""
 )
 ```
 
 **DON'T:**
 ```kotlin
-// Don't pass sensitive data in logs or inputJson without encryption
-Logger.d("Password: $password") // ⚠️ NEVER DO THIS
+// Don't write sensitive data to logs or inputJson
+Logger.d("Login", "Password: $password") // ⚠️ NEVER DO THIS
 ```
 
 #### 4. Network Security
@@ -188,8 +186,10 @@ url = "http://api.com/login" // ⚠️ Unencrypted
 ```bash
 # Inspect resolved dependency trees and rely on GitHub Dependency Submission + CodeQL
 ./gradlew :kmpworker:dependencies :kmpworker-http:dependencies
+```
 
-# Keep KMP WorkManager updated
+```kotlin
+// Keep KMP WorkManager updated
 implementation("dev.brewkits:kmpworkmanager:3.5.2") // ✅ Latest
 ```
 
@@ -247,13 +247,13 @@ if (SecurityValidator.validateFilePath(safeName)) {
 **Vulnerability:**
 ```kotlin
 // Logging sensitive data
-Logger.i("User password: $password") // ⚠️ Leaked in logs
+Logger.i("Login", "User password: $password") // ⚠️ Leaked in logs
 ```
 
 **Fix:**
 ```kotlin
 // Never log sensitive data
-Logger.i("User authenticated successfully") // ✅ Safe
+Logger.i("Login", "User authenticated successfully") // ✅ Safe
 ```
 
 ### 4. Insecure Deserialization

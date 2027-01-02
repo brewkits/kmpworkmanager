@@ -51,14 +51,14 @@ This is the real change — `kmpWorkerModule()` was the only documented path.
 // before
 val iosModule = module {
     includes(kmpWorkerModule(
-        workerFactory = IosWorkerFactory(),
+        workerFactory = MyIosWorkerFactory(),
         config = KmpWorkManagerConfig(logLevel = Logger.Level.DEBUG_LEVEL)
     ))
 }
 
 // after — no DI framework needed
 KmpWorkManager.initialize(
-    workerFactory = IosWorkerFactory(),
+    workerFactory = MyIosWorkerFactory(),
     config = KmpWorkManagerConfig(logLevel = Logger.Level.DEBUG_LEVEL)
 )
 ```
@@ -84,7 +84,7 @@ sample app uses:
 
 ```kotlin
 val iosModule = module {
-    KmpWorkManager.initialize(workerFactory = IosWorkerFactory())
+    KmpWorkManager.initialize(workerFactory = MyIosWorkerFactory())
 
     single<BackgroundTaskScheduler> { KmpWorkManager.getInstance().backgroundTaskScheduler }
     single<ChainExecutor> { KmpWorkManager.getInstance().chainExecutor }

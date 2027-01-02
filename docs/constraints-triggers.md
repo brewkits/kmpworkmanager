@@ -145,7 +145,7 @@ Constraints(
 - The delays are shortened at random, so that not all devices come back at the same moment after an outage.
 - Android: at least 10 seconds, at most 5 hours. iOS: at most 1 hour, and with the default values, the task is
   tried again at the next chance that iOS gives.
-- `maxRetries = -1`, the default: no limit on Android. On iOS 5 runs for a task, 3 retries for a chain.
+- `maxRetries = -1`, the default: no limit on Android. On iOS 5 runs for a task, 3 failed runs for a chain.
 - Periodic tasks ignore `maxRetries`. After a failure, the next interval is the next attempt.
 
 ### exactAlarmIOSBehavior

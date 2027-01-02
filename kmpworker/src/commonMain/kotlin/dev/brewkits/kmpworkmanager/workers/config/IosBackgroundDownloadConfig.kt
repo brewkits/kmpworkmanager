@@ -22,7 +22,7 @@ import kotlinx.serialization.Serializable
  *     completionHandler: @escaping () -> Void
  * ) {
  *     IosBackgroundUrlSessionManager.shared.handleBackgroundEvents(
- *         identifier: identifier,
+ *         sessionIdentifier: identifier,
  *         completionHandler: completionHandler
  *     )
  * }
@@ -44,17 +44,15 @@ import kotlinx.serialization.Serializable
  * @property headers Optional headers. Cookies and credentials handled by the system
  *   shared `HTTPCookieStorage`; if you need a non-shared cookie jar, configure the
  *   session via [IosBackgroundUrlSessionManager] before enqueueing.
- * @property isDiscretionary When `true`, iOS will delay the download until the system
- *   decides it is "convenient" (Wi-Fi, charging). Best for large non-urgent media.
- *   Default `false` — start immediately if conditions allow.
+ * @property isDiscretionary Meant to let iOS delay the download until it is "convenient"
+ *   (Wi-Fi, charging). **Has no effect at the moment:** the session is always created as
+ *   non-discretionary. Default `false`.
  * @property sharedContainerIdentifier Optional App Group container identifier
  *   (`group.<bundleId>...`). When set, the underlying `NSURLSessionConfiguration` is
  *   configured with `sharedContainerIdentifier`, allowing a Share/Widget Extension in the
  *   same App Group to also initiate or observe transfers on this session. This shares only
- *   the *transport* — [dev.brewkits.kmpworkmanager.workers.builtins.BackgroundDownloadStateStore]
- *   (completion tracking) always writes to the main app's Application Support directory
- *   regardless of this setting, so an extension cannot read pending/complete transfer state
- *   today. See `docs/IOS_BACKGROUND_URL_SESSION.md`.
+ *   the *transport*. The library's record of its transfers follows the `appGroupIdentifier` of
+ *   `KmpWorkManager.initialize` instead. See `docs/IOS_BACKGROUND_URL_SESSION.md`.
  * @property allowsCellularAccess When `false`, the download is suspended whenever the
  *   device is on cellular. Default `true`.
  * @property timeoutMs Per-request timeout. iOS allows longer effective timeouts here
