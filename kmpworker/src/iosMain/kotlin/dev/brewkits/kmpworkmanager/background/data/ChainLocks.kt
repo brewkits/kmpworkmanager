@@ -1,7 +1,7 @@
 package dev.brewkits.kmpworkmanager.background.data
 
-import kotlinx.atomicfu.atomic
-import kotlinx.atomicfu.update
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.sync.Mutex
 
 /**
@@ -13,12 +13,8 @@ import kotlinx.coroutines.sync.Mutex
  */
 internal object ChainLocks {
     // Never removed: whoever removes one cannot know that nobody is about to use it.
-    private val locks = atomic(emptyMap<String, Mutex>())
+    private val locks = HashMap<String, Mutex>()
+    private val guard = SynchronizedObject()
 
-    fun of(key: String): Mutex {
-        locks.value[key]?.let { return it }
-        val new = Mutex()
-        locks.update { if (key in it) it else it + (key to new) }
-        return locks.value.getValue(key)
-    }
+    fun of(key: String): Mutex = synchronized(guard) { locks.getOrPut(key) { Mutex() } }
 }
