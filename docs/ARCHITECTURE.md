@@ -68,4 +68,4 @@ Android's `PeriodicWorkRequest` has a minimum interval of 15 minutes. With `runI
 ---
 
 **Last Updated:** December 2026
-**Version:** 3.5.2
+**Version:** 3.5.3

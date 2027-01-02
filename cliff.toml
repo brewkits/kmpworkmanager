@@ -42,6 +42,8 @@ split_commits = false
 
 # Map commit types to changelog section headers
 commit_parsers = [
+    # #134 changed documentation and the website only.
+    { message = "^feat: grant-ready docs portal", group = "Documentation" },
     { message = "^feat", group = "Added" },
     { message = "^fix", group = "Fixed" },
     { message = "^security|^sec", group = "Security" },

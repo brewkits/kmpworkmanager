@@ -116,7 +116,7 @@ fun App(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "v3.5.2 · Unified Android & iOS Engine",
+                                text = "v3.5.3 · Unified Android & iOS Engine",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )

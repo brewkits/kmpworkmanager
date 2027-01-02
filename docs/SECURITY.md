@@ -190,7 +190,7 @@ url = "http://api.com/login" // ⚠️ Unencrypted
 
 ```kotlin
 // Keep KMP WorkManager updated
-implementation("dev.brewkits:kmpworkmanager:3.5.2") // ✅ Latest
+implementation("dev.brewkits:kmpworkmanager:3.5.3") // ✅ Latest
 ```
 
 **DON'T:**
@@ -434,6 +434,9 @@ interceptor ever sees it.
 
 ## Changelog
 
+### v3.5.3 (January 2027)
+- ✅ The iOS background transfer workers no longer log query strings or `user:password@`
+
 ### v3.5.2 (December 2026)
 - ✅ Custom headers are no longer sent to another origin after a redirect
 - ✅ Size limits stop a transfer while it runs
@@ -460,5 +463,5 @@ interceptor ever sees it.
 ---
 
 **Last Updated:** December 2026
-**Version:** 3.5.2
+**Version:** 3.5.3
 **Maintainer:** Nguyễn Tuấn Việt — report vulnerabilities via [GitHub Security Advisories](https://github.com/brewkits/kmpworkmanager/security/advisories/new), not email.
