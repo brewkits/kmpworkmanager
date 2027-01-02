@@ -1,62 +1,45 @@
-# 🤝 Contributing to KMP WorkManager
+# Contributing to KMP WorkManager
 
-We welcome contributions to KMP WorkManager! Whether it's fixing a bug, improving documentation, or suggesting a feature, your help is appreciated.
+Contributions — bug reports, test cases, documentation improvements, and feature proposals — are welcome.
 
-## 🚀 How to Contribute
+## 1. Reporting Issues & Security Vulnerabilities
 
-### 1. Report Bugs or Suggest Features
-Open an issue on our [GitHub tracker](https://github.com/brewkits/kmpworkmanager/issues). Please include platform details (Android/iOS version) and a minimal way to reproduce the issue.
+- **Bugs & Feature Requests**: Open an issue on the [GitHub tracker](https://github.com/brewkits/kmpworkmanager/issues) with platform details (Android API level / iOS version, physical device vs simulator) and a minimal reproducer.
+- **Security Vulnerabilities**: Do **not** open a public issue. Follow the private disclosure instructions in [SECURITY.md](SECURITY.md).
 
-**Found a security vulnerability?** Do not open a public issue — see [SECURITY.md](SECURITY.md) for the private reporting process.
+## 2. Development Requirements
 
-### 2. Development Setup
 - **JDK 17+**
-- **Android Studio Hedgehog+**
-- **Xcode 15+** (for iOS/macOS)
+- **Android Studio Ladybug+ / IntelliJ IDEA**
+- **Xcode 16.4+** (macOS, for iOS Simulator test suites)
 
 ```bash
 git clone https://github.com/brewkits/kmpworkmanager.git
 cd kmpworkmanager
-./gradlew build
 ```
 
-### 3. Workflow
-1. **Branch**: Create a branch from `main` (e.g., `fix/ios-timeout-hang`).
-2. **Commit**: Use [Conventional Commits](https://www.conventionalcommits.org/) (e.g., `feat: add battery guard`).
-3. **Test**: Run `./gradlew :kmpworker:iosSimulatorArm64Test :kmpworker:testDebugUnitTest` before pushing. We aim for 100% coverage on critical scheduling paths.
-4. **PR**: Open a Pull Request. Ensure your code follows the [Kotlin Coding Conventions](https://kotlinlang.org/docs/coding-conventions.html).
+## 3. Pull Request Verification Checklist
 
----
+1. **Branch**: Branch from `main` (e.g., `fix/ios-chain-budget` or `docs/clarify-fgs-types`).
+2. **Commits**: Follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
+3. **Run static analysis, ABI checks & unit/simulator tests** before opening a PR (do not use `allTests` on Apple Silicon):
 
-## 🔒 Public API Stability
+```bash
+./gradlew detekt apiCheck :kmpworker-ksp:test \
+  :kmpworker:testDebugUnitTest :kmpworker-http:testDebugUnitTest :kmpworker-testing:testDebugUnitTest \
+  :kmpworker:iosSimulatorArm64Test :kmpworker-http:iosSimulatorArm64Test :kmpworker-testing:iosSimulatorArm64Test
+```
 
-`kmpworker`, `kmpworker-http`, `kmpworker-annotations`, and `kmpworker-testing` use [Kotlin's binary-compatibility-validator](https://github.com/Kotlin/binary-compatibility-validator) to catch accidental public API changes. If your change touches a public class/function/property in any of these modules:
+## 4. Public Binary & Klib ABI Stability
 
-1. Run `./gradlew apiDump` to regenerate the `.api` snapshot.
-2. Commit the updated `.api` file alongside your change.
-3. If the change removes or alters an existing public API, explain why in the PR — deleting or breaking a public signature is a breaking change and needs a version-bump/deprecation discussion, not a silent merge.
+`kmpworker`, `kmpworker-http`, `kmpworker-annotations`, and `kmpworker-testing` enforce strict ABI stability with [Kotlin Binary Compatibility Validator](https://github.com/Kotlin/binary-compatibility-validator) (both JVM `.api` and Kotlin/Native `.klib.api` dumps):
 
-`./gradlew apiCheck` runs in CI and fails the build if the `.api` snapshot is out of date — this catches unintentional API drift before merge, not just intentional ones.
+1. If an approved change adds public API, run `./gradlew apiDump` (which updates `.api` and `.klib.api` snapshots) and commit the updated files.
+2. Never remove or break existing public signatures in a patch/minor change; discuss deprecations or `4.0` changes in an issue first.
 
----
+## 5. Engineering & Testing Standards
 
-## 🧪 Testing Standards
-
-We value **Invariant Testing** over simple examples. 
-- **Bad Test**: "Scheduling works for this one case."
-- **Good Test**: "After a REPLACE policy call, the drift-correction anchor must always be within the current time window."
-
-If you touch persisted state (File Storage, SharedPreferences), please add an invariant test to ensure the state remains valid across multiple app lifecycles.
-
----
-
-## 📝 Documentation Guidelines
-- Public APIs must have **KDoc**.
-- Explain the *why* and any platform-specific quirks (especially for iOS).
-- Include a `@sample` block for complex APIs like `TaskChain`.
-
----
-
-**Questions?** Open a [GitHub discussion](https://github.com/brewkits/kmpworkmanager/discussions) or issue.
-
-**Last Updated:** September 2026
+- **Invariant & Regression Tests**: Name release regression suites `VXYZBugFixesTest.kt` without modifying older regression files. Isolate every iOS test class with its own `baseDirectory`.
+- **Coroutine & Concurrency Discipline**: Always rethrow `CancellationException`. On iOS, route all file coordination exclusively through `IosFileCoordinator.coordinate()`.
+- **KDoc**: Document public APIs with platform behavior differences (especially Android deterministic `WorkManager` vs iOS opportunistic `BGTaskScheduler`).
+- **Code of Conduct**: All participation is governed by [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

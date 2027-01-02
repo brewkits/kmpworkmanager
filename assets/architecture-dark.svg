@@ -1,0 +1,79 @@
+<svg width="960" height="490" viewBox="0 0 960 490" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="archBgD" x1="0" y1="0" x2="960" y2="490" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B0E17" />
+      <stop offset="100%" stop-color="#0E1320" />
+    </linearGradient>
+    <marker id="arrowD" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#8B5CF6" />
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="488" rx="18" fill="url(#archBgD)" stroke="#1E293B" stroke-width="1.5" />
+
+  <!-- Header -->
+  <text x="32" y="34" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="11" font-weight="700" letter-spacing="1">SYSTEM ARCHITECTURE · ZERO-KTOR CORE + OPTIONAL MODULES</text>
+
+  <!-- TIER 1: Shared Domain & Tooling -->
+  <rect x="32" y="50" width="896" height="96" rx="12" fill="#13192B" stroke="#7F52FF" stroke-opacity="0.55" stroke-width="1.2" />
+  <text x="50" y="74" fill="#C4B5FD" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="11.5" font-weight="700">SHARED DOMAIN API (commonMain · dev.brewkits:kmpworkmanager)</text>
+
+  <rect x="50" y="88" width="402" height="44" rx="8" fill="#0D1220" stroke="#334155" />
+  <text x="64" y="107" fill="#F8FAFC" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">BackgroundTaskScheduler</text>
+  <text x="64" y="123" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="9.5">enqueue · beginWith().then() · cancelByTag · observe · query</text>
+
+  <rect x="466" y="88" width="236" height="44" rx="8" fill="#0D1220" stroke="#334155" />
+  <text x="480" y="107" fill="#F8FAFC" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">@Worker + kmpworker-ksp</text>
+  <text x="480" y="123" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="9.5">Typed factories + Info.plist check</text>
+
+  <rect x="716" y="88" width="194" height="44" rx="8" fill="#0D1220" stroke="#334155" />
+  <text x="730" y="107" fill="#34D399" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">kmpworker-testing</text>
+  <text x="730" y="123" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="9.5">FakeBackgroundTaskScheduler</text>
+
+  <!-- Connector arrows down -->
+  <path d="M240 146 L240 174" stroke="#8B5CF6" stroke-width="1.8" marker-end="url(#arrowD)" />
+  <path d="M698 146 L698 174" stroke="#8B5CF6" stroke-width="1.8" marker-end="url(#arrowD)" />
+
+  <!-- TIER 2 LEFT: Android Engine -->
+  <rect x="32" y="178" width="416" height="210" rx="12" fill="#101827" stroke="#38BDF8" stroke-opacity="0.4" stroke-width="1.2" />
+  <text x="50" y="202" fill="#7DD3FC" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="11.5" font-weight="700">ANDROID ENGINE (androidMain · API 26+)</text>
+
+  <rect x="50" y="216" width="380" height="48" rx="8" fill="#0B101C" stroke="#1E293B" />
+  <text x="64" y="236" fill="#F8FAFC" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">Jetpack WorkManager 2.10.5</text>
+  <text x="64" y="253" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="9.5">KmpWorker · WorkContinuation · ChainInputMerger · WorkQuery</text>
+
+  <rect x="50" y="274" width="184" height="48" rx="8" fill="#0B101C" stroke="#1E293B" />
+  <text x="62" y="294" fill="#E2E8F0" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11" font-weight="600">KmpHeavyWorker (FGS)</text>
+  <text x="62" y="311" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="9.5">Opt-in FGS types (API 34+)</text>
+
+  <rect x="246" y="274" width="184" height="48" rx="8" fill="#0B101C" stroke="#1E293B" />
+  <text x="258" y="294" fill="#E2E8F0" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11" font-weight="600">Exact AlarmStore</text>
+  <text x="258" y="311" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="9.5">Reboot &amp; force-stop restore</text>
+
+  <rect x="50" y="332" width="380" height="40" rx="8" fill="#0B101C" stroke="#1E293B" />
+  <text x="64" y="356" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="10">&gt;8 KB payload spill-to-file + automatic zombie cleanup</text>
+
+  <!-- TIER 2 RIGHT: iOS Resilient Engine -->
+  <rect x="468" y="178" width="460" height="210" rx="12" fill="#121629" stroke="#A78BFA" stroke-opacity="0.45" stroke-width="1.2" />
+  <text x="486" y="202" fill="#DDD6FE" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="11.5" font-weight="700">iOS RESILIENT ENGINE (iosMain · iOS 15.0+)</text>
+
+  <rect x="486" y="216" width="424" height="48" rx="8" fill="#0B0F1C" stroke="#1E293B" />
+  <text x="500" y="236" fill="#F8FAFC" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11.5" font-weight="600">2-ID Master Dispatcher + ChainExecutor</text>
+  <text x="500" y="253" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="9.5">Unlimited dynamic task IDs · ChainJobRegistry cancelAndJoin</text>
+
+  <rect x="486" y="274" width="206" height="48" rx="8" fill="#0B0F1C" stroke="#1E293B" />
+  <text x="498" y="294" fill="#FCD34D" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11" font-weight="600">Adaptive Time Budget</text>
+  <text x="498" y="311" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="9.5">85%/70% (75%/50% LPM) guard</text>
+
+  <rect x="704" y="274" width="206" height="48" rx="8" fill="#0B0F1C" stroke="#1E293B" />
+  <text x="716" y="294" fill="#34D399" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11" font-weight="600">CRC32 Binary Queue</text>
+  <text x="716" y="311" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="9.5">Okio O(1) · GCD file lock</text>
+
+  <rect x="486" y="332" width="424" height="40" rx="8" fill="#0B0F1C" stroke="#1E293B" />
+  <text x="500" y="356" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="10">URLSession.background transfers · App Group Reader · Live Activities</text>
+
+  <!-- TIER 3: Optional HTTP Module -->
+  <rect x="32" y="404" width="896" height="66" rx="12" fill="#131826" stroke="#EC4899" stroke-opacity="0.4" stroke-width="1.2" />
+  <text x="50" y="427" fill="#F9A8D4" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="11.5" font-weight="700">OPTIONAL HTTP WORKERS (dev.brewkits:kmpworkmanager-http · Ktor 3.1.1 · OkHttp &amp; Darwin)</text>
+  <text x="50" y="450" fill="#CBD5E1" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="10.2">Request · Range/Parallel Download · Multipart/Parallel Upload · Sync  |  SSRF Guard · HMAC-SHA256 · 401 Refresh · SPKI Pins</text>
+</svg>

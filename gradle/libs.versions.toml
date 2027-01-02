@@ -34,6 +34,7 @@ kover = "0.9.1"
 robolectric = "4.12.2"
 binaryCompatibilityValidator = "0.18.1"
 detekt = "1.23.8"
+dokka = "2.0.0"
 composeUiTest = "1.7.5"
 
 [libraries]
@@ -95,3 +96,4 @@ kotlinx-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", vers
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 binaryCompatibilityValidator = { id = "org.jetbrains.kotlinx.binary-compatibility-validator", version.ref = "binaryCompatibilityValidator" }
 detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
+dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }

@@ -143,3 +143,12 @@ test-results/
 # UI Automator hierarchy dumps (uiautomator dump) — accidental artifacts, never inputs
 demos.xml
 view.xml
+
+# Documentation website build artifacts (VitePress)
+website/node_modules/
+website/src/guide/
+website/src/changelog.md
+website/src/public/assets/
+website/src/public/api/
+website/src/.vitepress/dist/
+website/src/.vitepress/cache/

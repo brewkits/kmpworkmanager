@@ -28,7 +28,7 @@ assignees: ''
 ## Code Sample
 
 ```kotlin
-// Minimal code sample that reproduces the issue (enqueueTask/enqueueChain call,
+// Minimal code sample that reproduces the issue (scheduler.enqueue / beginWith().enqueue(),
 // worker definition, Constraints, etc.)
 
 ```
@@ -36,7 +36,7 @@ assignees: ''
 ## Environment
 
 **KMP WorkManager Version:**
-<!-- e.g., 3.4.1 -->
+<!-- e.g., 3.5.2 -->
 
 **Platform:**
 - [ ] Android
@@ -47,11 +47,11 @@ assignees: ''
 - iOS Version:
 - Device/Simulator:
 
-**Modules used:**
-- [ ] kmpworker
-- [ ] kmpworker-http
-- [ ] kmpworker-ksp
-- [ ] kmpworker-annotations
+**Artifacts used:**
+- [ ] `dev.brewkits:kmpworkmanager` (core)
+- [ ] `dev.brewkits:kmpworkmanager-http` (Ktor 3 HTTP workers)
+- [ ] `dev.brewkits:kmpworker-ksp` / `kmpworker-annotations`
+- [ ] `dev.brewkits:kmpworker-testing`
 
 **Dependencies:**
 - Kotlin:

@@ -43,15 +43,16 @@ What is and is not defended, with the test behind each claim: [THREAT_MODEL.md](
 
 ### 🛡️ SSRF Protection
 
-All HTTP workers (`HttpRequestWorker`, `HttpDownloadWorker`, `HttpUploadWorker`, `HttpSyncWorker`) include comprehensive SSRF protection:
+All built-in network workers (`HttpRequestWorker`, `HttpDownloadWorker`, `ParallelHttpDownloadWorker`, `HttpUploadWorker`, `ParallelHttpUploadWorker`, `HttpSyncWorker`, `IosBackgroundDownloadWorker`, `IosBackgroundUploadWorker`) enforce SSRF validation before dispatch and on every redirect hop:
 
 **Blocked Targets:**
-- **Localhost**: localhost, 127.0.0.1, ::1, 0.0.0.0
-- **Private IPv4**: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16
-- **Link-Local**: 169.254.0.0/16 (includes AWS metadata 169.254.169.254)
-- **Private IPv6**: fc00::/7 (ULA), fe80::/10 (link-local), fd00:ec2::254
-- **Local Domains**: *.localhost, *.local
-- **Invalid Schemes**: Only http:// and https:// allowed
+- **Localhost & Unspecified**: `localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0/8`, `::`, decimal/octal/hex IP encodings, multi-`@` RFC 3986 `UserInfo` tricks
+- **Private IPv4**: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`
+- **CGNAT / Carrier & Mesh NAT**: `100.64.0.0/10` (RFC 6598, Tailscale)
+- **Link-Local & Cloud IMDS**: `169.254.0.0/16` (AWS/GCP/Azure `169.254.169.254`), Alibaba Cloud `100.100.100.200`, `metadata.google.internal`
+- **Private & Mapped IPv6**: `fc00::/7` (ULA), `fe80::/10` (link-local), `fd00:ec2::254` (AWS IPv6 IMDS), IPv4-mapped/compatible IPv6 (`::ffff:a.b.c.d`)
+- **Local Domains**: `*.localhost`, `*.local`
+- **Invalid Schemes**: Only `http://` and `https://` allowed
 
 **Implementation:**
 ```kotlin
@@ -185,8 +186,8 @@ url = "http://api.com/login" // ⚠️ Unencrypted
 
 **DO:**
 ```bash
-# Regularly audit dependencies
-./gradlew dependencyCheckAnalyze
+# Inspect resolved dependency trees and rely on GitHub Dependency Submission + CodeQL
+./gradlew :kmpworker:dependencies :kmpworker-http:dependencies
 
 # Keep KMP WorkManager updated
 implementation("dev.brewkits:kmpworkmanager:3.5.2") // ✅ Latest
@@ -344,7 +345,7 @@ Before deploying to production:
 
 ### Dependencies
 - [ ] All dependencies up to date
-- [ ] Security audit completed (`dependencyCheckAnalyze`)
+- [ ] Dependency graph reviewed (`./gradlew dependencies` + GitHub Dependency Graph / Dependabot alerts)
 - [ ] No known vulnerabilities in dependency tree
 
 ### Testing

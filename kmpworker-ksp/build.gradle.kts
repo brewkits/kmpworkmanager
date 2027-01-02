@@ -5,6 +5,7 @@ import org.gradle.api.publish.maven.tasks.AbstractPublishToMaven
 plugins {
     kotlin("jvm")
     alias(libs.plugins.detekt)
+    alias(libs.plugins.dokka)
     id("maven-publish")
     id("signing")
 }
@@ -51,7 +52,7 @@ publishing {
             pom {
                 name.set("KMP WorkManager KSP")
                 description.set("KSP code generator for KMP WorkManager that auto-generates Android and iOS WorkerFactory registrations.")
-                url.set("https://github.com/brewkits/kmpworkmanager")
+                url.set("https://kmpworkmanager.brewkits.dev")
                 licenses {
                     license {
                         name.set("The Apache License, Version 2.0")

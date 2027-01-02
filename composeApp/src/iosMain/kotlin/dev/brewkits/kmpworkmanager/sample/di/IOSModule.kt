@@ -11,6 +11,7 @@ import dev.brewkits.kmpworkmanager.sample.debug.DebugSource
 import dev.brewkits.kmpworkmanager.sample.debug.IosDebugSource
 import dev.brewkits.kmpworkmanager.sample.push.DefaultPushNotificationHandler
 import dev.brewkits.kmpworkmanager.sample.push.PushNotificationHandler
+import dev.brewkits.kmpworkmanager.sample.logs.SampleCustomLogger
 import dev.brewkits.kmpworkmanager.sample.stats.TaskStatsManager
 import dev.brewkits.kmpworkmanager.utils.Logger
 import org.koin.dsl.module
@@ -29,6 +30,7 @@ val iosModule = module {
         workerFactory = IosWorkerFactory(),
         config = KmpWorkManagerConfig(
             logLevel = Logger.Level.DEBUG_LEVEL,
+            customLogger = SampleCustomLogger,
             // iOS previously installed no telemetry hook at all, so the dashboard had no
             // source of durations here even after Android got one. Same hook, same numbers
             // on both platforms.

@@ -11,9 +11,10 @@ import kotlinx.serialization.Serializable
  * advertise `Accept-Ranges: bytes` or returns no `Content-Length`, the worker falls
  * back to a single sequential download.
  *
- * **When to choose this over [HttpDownloadConfig]:** files larger than ~50 MB on a
- * Wi-Fi connection where you have CPU/sockets to spare. Values of [numChunks] above
- * 8 rarely improve throughput because most CDNs throttle per-connection.
+ * **When to choose this over [HttpDownloadConfig]:** multi-megabyte archives or media
+ * assets (up to the built-in 50 MB `SecurityValidator.MAX_RESPONSE_BODY_SIZE` ceiling)
+ * over Wi-Fi/CDN connections that throttle per-connection throughput. Values of [numChunks]
+ * above 8 rarely improve throughput because most CDNs cap concurrent range streams per host.
  *
  * @property url URL to download.
  * @property savePath Absolute path where the merged file will be saved.

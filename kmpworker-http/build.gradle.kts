@@ -8,12 +8,17 @@ plugins {
     alias(libs.plugins.kover)
     alias(libs.plugins.binaryCompatibilityValidator)
     alias(libs.plugins.detekt)
+    alias(libs.plugins.dokka)
     id("maven-publish")
     id("signing")
 }
 
 group = "dev.brewkits"
 version = (rootProject.findProperty("VERSION_NAME") as? String) ?: System.getenv("VERSION_NAME") ?: "0.0.0-SNAPSHOT"
+
+dokka {
+    moduleName.set("kmpworkmanager-http")
+}
 
 // Coverage floor for the JVM/Android side (Kover cannot instrument Kotlin/Native — iOS
 // coverage is not part of this number). Measured LINE coverage at the time this gate was
@@ -180,7 +185,7 @@ afterEvaluate {
             pom {
                 name.set("KMP WorkManager — HTTP Workers")
                 description.set("Optional Ktor 3 HTTP background workers for KMP WorkManager (download, upload, request, sync, and parallel execution on Android & iOS).")
-                url.set("https://github.com/brewkits/kmpworkmanager")
+                url.set("https://kmpworkmanager.brewkits.dev")
                 licenses {
                     license {
                         name.set("The Apache License, Version 2.0")
