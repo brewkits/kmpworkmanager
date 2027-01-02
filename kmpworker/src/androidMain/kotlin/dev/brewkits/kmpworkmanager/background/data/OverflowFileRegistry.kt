@@ -286,6 +286,12 @@ internal object OverflowFileRegistry {
         listOfNotNull(chainId, enqueueId, stepIndex, taskIndex).joinToString(CHAIN_STEP_KEY_SEPARATOR)
 
     /**
+     * What follows `chainId#` in the encoded key of a step: `stepIndex#taskIndex`, since 3.6.0 with the id
+     * of the enqueue in front. A prefix alone would also match the chain `chainId#1`.
+     */
+    private val STEP_SUFFIX = Regex("([0-9A-Za-z]{8}%23)?[0-9]+%23[0-9]+")
+
+    /**
      * Consumes every registry entry belonging to [chainId] (i.e. every key produced by
      * [chainStepKey] for this chain, regardless of step/task index) — deletes each
      * overflow file and its registry entry. Called from `NativeTaskScheduler.cancel(id)`
@@ -310,6 +316,7 @@ internal object OverflowFileRegistry {
         val matches = try {
             dir.listFiles { file ->
                 file.name.startsWith(encodedPrefix) && file.name.endsWith(ENTRY_SUFFIX) &&
+                    STEP_SUFFIX.matches(file.name.removePrefix(encodedPrefix).removeSuffix(ENTRY_SUFFIX)) &&
                     (keptPrefix == null || !file.name.startsWith(keptPrefix))
             }
         } catch (e: Exception) {
