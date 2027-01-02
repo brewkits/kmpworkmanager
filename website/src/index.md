@@ -102,20 +102,20 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("dev.brewkits:kmpworkmanager:3.5.2")          // Core engine (zero Ktor)
-            implementation("dev.brewkits:kmpworker-annotations:3.5.2")   // @Worker annotation
-            implementation("dev.brewkits:kmpworkmanager-http:3.5.2")     // Optional: Ktor 3 HTTP workers
+            implementation("dev.brewkits:kmpworkmanager:3.5.3")          // Core engine (zero Ktor)
+            implementation("dev.brewkits:kmpworker-annotations:3.5.3")   // @Worker annotation
+            implementation("dev.brewkits:kmpworkmanager-http:3.5.3")     // Optional: Ktor 3 HTTP workers
         }
         commonTest.dependencies {
-            implementation("dev.brewkits:kmpworker-testing:3.5.2")       // FakeBackgroundTaskScheduler
+            implementation("dev.brewkits:kmpworker-testing:3.5.3")       // FakeBackgroundTaskScheduler
         }
     }
 }
 
 dependencies {
-    add("kspAndroid", "dev.brewkits:kmpworker-ksp:3.5.2")
-    add("kspIosArm64", "dev.brewkits:kmpworker-ksp:3.5.2")
-    add("kspIosSimulatorArm64", "dev.brewkits:kmpworker-ksp:3.5.2")
+    add("kspAndroid", "dev.brewkits:kmpworker-ksp:3.5.3")
+    add("kspIosArm64", "dev.brewkits:kmpworker-ksp:3.5.3")
+    add("kspIosSimulatorArm64", "dev.brewkits:kmpworker-ksp:3.5.3")
 }
 ```
 

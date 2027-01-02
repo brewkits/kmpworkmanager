@@ -1,6 +1,6 @@
 # Test coverage — what is measured, and what is not
 
-**Last updated:** 2027-01-02 · **Applies to:** v3.5.2
+**Last updated:** 2027-01-02 · **Applies to:** v3.5.3
 
 This document exists to answer one question honestly: *how much of this library is covered
 by automated tests, and how much of that is actually measured rather than asserted?*

@@ -28,10 +28,12 @@ Written on the branch `release/3.6.0`, not merged and not released yet. Details 
 
 **For existing code:** a `when` over `ExistingPolicy` that names every entry will need a branch for `APPEND`.
 
-Already on `main`, for the next release:
+---
 
-- ✅ **iOS background transfers:** `isDiscretionary` takes effect. iOS may then delay these transfers.
-- ✅ **iOS background transfers:** URLs are written to the log without their query string.
+## v3.5.3 — iOS background transfers — ✅ released 2027-01-02
+
+`isDiscretionary` takes effect, and URLs are logged without their query string. See the
+[release notes](./release-notes/v3.5.3-RELEASE-NOTES.md).
 
 ---
 
