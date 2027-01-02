@@ -11,10 +11,10 @@ by automated tests, and how much of that is actually measured rather than assert
 
 | Area | Tests | Line coverage | How it is measured |
 |---|---:|---|---|
-| `kmpworker` — JVM/Android side (`androidUnitTest` + `androidInstrumentedTest`) | 299 *(223 + 76)* | 74.3% measured, **≥ 70%** (CI-enforced floor) | Kover |
-| `kmpworker-http` (`commonTest` + `iosTest`) | 144 *(129 + 15)* | 77.5% measured, **≥ 74%** (CI-enforced floor) | Kover |
+| `kmpworker` — JVM/Android side (`androidUnitTest` + `androidInstrumentedTest`) | 303 *(224 + 79)* | 74.3% measured, **≥ 70%** (CI-enforced floor) | Kover |
+| `kmpworker-http` (`commonTest` + `iosTest`) | 145 *(130 + 15)* | 77.5% measured, **≥ 74%** (CI-enforced floor) | Kover |
 | `kmpworker` — `commonMain` (`commonTest`) | 490 | included in the Kover figures above | Kover, via the JVM/Android target |
-| `kmpworker` — `iosMain` (`iosTest`) | 726 | **not measured** | — |
+| `kmpworker` — `iosMain` (`iosTest`) | 737 | **not measured** | — |
 | `kmpworker-ksp` (`test`) | 30 | not measured | — |
 | `kmpworker-testing` (`commonTest`) | 15 | not measured | — |
 
@@ -45,7 +45,7 @@ all**.
 
 What can be said about it factually:
 
-- It carries **726 tests**, more than any other single source set in the project (out of **1,704 tests total** across all 8 source sets).
+- It carries **737 tests**, more than any other single source set in the project (out of **1,720 tests total** across all 8 source sets).
 - Those tests include the failure modes that matter most for a background-task library:
   `QA_PersistenceResilienceTest` (a 100-step chain killed at step 50 resumes at exactly step
   50), `AppendOnlyQueueCrcCorruptionTest`, `QueueCorruptionTest`,
