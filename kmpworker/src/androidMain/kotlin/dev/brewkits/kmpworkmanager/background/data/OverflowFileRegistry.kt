@@ -286,6 +286,12 @@ internal object OverflowFileRegistry {
         "$chainId$CHAIN_STEP_KEY_SEPARATOR$stepIndex$CHAIN_STEP_KEY_SEPARATOR$taskIndex"
 
     /**
+     * What follows `chainId#` in the encoded key of a step: `stepIndex#taskIndex`. A prefix alone would also
+     * match the chain `chainId#1`.
+     */
+    private val STEP_SUFFIX = Regex("[0-9]+%23[0-9]+")
+
+    /**
      * Consumes every registry entry belonging to [chainId] (i.e. every key produced by
      * [chainStepKey] for this chain, regardless of step/task index) — deletes each
      * overflow file and its registry entry. Called from `NativeTaskScheduler.cancel(id)`
@@ -304,7 +310,10 @@ internal object OverflowFileRegistry {
         val encodedPrefix = encodeTaskIdForFilename("$chainId$CHAIN_STEP_KEY_SEPARATOR")
         val dir = registryDir(context)
         val matches = try {
-            dir.listFiles { file -> file.name.startsWith(encodedPrefix) && file.name.endsWith(ENTRY_SUFFIX) }
+            dir.listFiles { file ->
+                file.name.startsWith(encodedPrefix) && file.name.endsWith(ENTRY_SUFFIX) &&
+                    STEP_SUFFIX.matches(file.name.removePrefix(encodedPrefix).removeSuffix(ENTRY_SUFFIX))
+            }
         } catch (e: Exception) {
             Logger.w(
                 LogTags.ALARM,
