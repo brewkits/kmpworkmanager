@@ -36,7 +36,7 @@ assignees: ''
 ## Environment
 
 **KMP WorkManager Version:**
-<!-- e.g., 3.5.3 -->
+<!-- e.g., 3.5.4 -->
 
 **Platform:**
 - [ ] Android
