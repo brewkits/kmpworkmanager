@@ -36,6 +36,14 @@ export default defineConfig({
     hostname: SITE_URL,
   },
 
+  transformHead({ pageData }) {
+    const cleanPath = pageData.relativePath
+      .replace(/index\.md$/, '')
+      .replace(/\.md$/, '');
+    const canonical = `${SITE_URL}/${cleanPath}`;
+    return [['link', { rel: 'canonical', href: canonical }]];
+  },
+
   themeConfig: {
     logo: '/assets/logo.svg',
     siteTitle: 'KMP WorkManager',
