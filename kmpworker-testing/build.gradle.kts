@@ -7,6 +7,7 @@ plugins {
     id("com.android.library")
     alias(libs.plugins.detekt)
     alias(libs.plugins.binaryCompatibilityValidator)
+    alias(libs.plugins.dokka)
     id("maven-publish")
     id("signing")
 }
@@ -89,7 +90,7 @@ afterEvaluate {
                 pom {
                     name.set("KMP WorkManager Testing")
                     description.set("Official test doubles and FakeBackgroundTaskScheduler for unit testing KMP WorkManager workflows.")
-                    url.set("https://github.com/brewkits/kmpworkmanager")
+                    url.set("https://kmpworkmanager.brewkits.dev")
                     licenses {
                         license {
                             name.set("The Apache License, Version 2.0")

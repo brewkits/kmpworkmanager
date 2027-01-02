@@ -187,12 +187,13 @@ survive a reboot.
 
 **iOS** stores chains in files. When iOS runs `kmp_chain_executor_task`, the library works through the queue:
 
-- Up to 3 chains and 50 seconds in one run, 20 seconds for one task. All tasks of a step run at the same time.
+- Up to 3 chains and about 4 minutes in one run, 120 seconds for one task. iOS can end a run earlier. All tasks of a
+  step run at the same time.
 - Chains with a higher priority first.
 - What was not finished goes on in the next run, from the step it had reached. That can be hours later.
 - When the app was killed in the middle of a step, the step runs again. Workers therefore have to cope with
   running twice. Set `isIdempotent = false` for a task that must not. The chain is then stopped, because the task
   may have run already.
 
-Many short steps are better than a few long ones: a step that takes longer than 20 seconds never finishes. Do
-not split a workflow into independent tasks to get around this, as they run in any order.
+Many short steps are better than a few long ones: a step that takes longer than 120 seconds never
+finishes, and iOS may stop a shorter one. Do not split a workflow into independent tasks to get around this, as they run in any order.

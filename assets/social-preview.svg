@@ -1,0 +1,73 @@
+<svg width="1280" height="640" viewBox="0 0 1280 640" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="ogBg" x1="0" y1="0" x2="1280" y2="640" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090C15" />
+      <stop offset="55%" stop-color="#0E1324" />
+      <stop offset="100%" stop-color="#080B12" />
+    </linearGradient>
+    <linearGradient id="ogAccent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#A78BFA" />
+      <stop offset="50%" stop-color="#7F52FF" />
+      <stop offset="100%" stop-color="#EC4899" />
+    </linearGradient>
+    <radialGradient id="ogGlow1" cx="280" cy="160" r="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7F52FF" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#7F52FF" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="ogGlow2" cx="1040" cy="460" r="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#ogBg)" />
+  <rect width="1280" height="640" fill="url(#ogGlow1)" />
+  <rect width="1280" height="640" fill="url(#ogGlow2)" />
+
+  <!-- Top bar -->
+  <rect x="72" y="62" width="452" height="36" rx="18" fill="#151B30" stroke="#7F52FF" stroke-opacity="0.5" stroke-width="1.5" />
+  <circle cx="94" cy="80" r="5" fill="#A78BFA" />
+  <text x="110" y="85" fill="#DDD6FE" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" letter-spacing="0.8">FEATURED IN OFFICIAL KOTLIN MULTIPLATFORM DOCS</text>
+
+  <!-- Brand mark + Title -->
+  <g transform="translate(72, 134)">
+    <rect x="0" y="0" width="84" height="84" rx="22" fill="#13182B" stroke="#8B5CF6" stroke-width="2.5" />
+    <path d="M19 31 L33 61 L42 40 L51 61 L65 31" stroke="url(#ogAccent)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="65" cy="31" r="6" fill="#34D399" />
+    <text x="108" y="60" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="56" font-weight="800" letter-spacing="-1.5">KMP WorkManager</text>
+  </g>
+
+  <!-- Lead copy -->
+  <text x="72" y="274" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="26" font-weight="600">
+    Background task scheduling for Kotlin Multiplatform —
+  </text>
+  <text x="72" y="312" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="25" font-weight="500">
+    including the parts iOS <tspan fill="#C4B5FD" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="23">BGTaskScheduler</tspan> makes hard.
+  </text>
+
+  <!-- 4 Pillar cards -->
+  <g transform="translate(72, 368)">
+    <rect x="0" y="0" width="268" height="132" rx="16" fill="#111728" stroke="#1E293B" stroke-width="1.5" />
+    <text x="22" y="38" fill="#A78BFA" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="13" font-weight="700">ANDROID + iOS</text>
+    <text x="22" y="70" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="20" font-weight="700">Unified Engine</text>
+    <text x="22" y="98" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="14">WorkManager 2.10 &amp; 2-ID BGTask</text>
+
+    <rect x="288" y="0" width="268" height="132" rx="16" fill="#111728" stroke="#1E293B" stroke-width="1.5" />
+    <text x="310" y="38" fill="#34D399" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="13" font-weight="700">CRASH-RESILIENT</text>
+    <text x="310" y="70" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="20" font-weight="700">CRC32 Task Chains</text>
+    <text x="310" y="98" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="14">Exact step resume + budget guard</text>
+
+    <rect x="576" y="0" width="268" height="132" rx="16" fill="#111728" stroke="#1E293B" stroke-width="1.5" />
+    <text x="598" y="38" fill="#38BDF8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="13" font-weight="700">MODULAR &amp; SAFE</text>
+    <text x="598" y="70" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="20" font-weight="700">Zero-Ktor Core</text>
+    <text x="598" y="98" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="14">Ktor 3 HTTP, SSRF, HMAC &amp; SPKI</text>
+
+    <rect x="864" y="0" width="272" height="132" rx="16" fill="#111728" stroke="#1E293B" stroke-width="1.5" />
+    <text x="886" y="38" fill="#F472B6" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="13" font-weight="700">PRODUCTION READY</text>
+    <text x="886" y="70" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="20" font-weight="700">1,676 Automated Tests</text>
+    <text x="886" y="98" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="14">KSP codegen + FakeScheduler kit</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="72" y="572" fill="#64748B" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="17">kmpworkmanager.brewkits.dev  ·  dev.brewkits:kmpworkmanager  ·  Apache-2.0</text>
+</svg>

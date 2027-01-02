@@ -16,6 +16,7 @@ import dev.brewkits.kmpworkmanager.sample.debug.AndroidDebugSource
 import dev.brewkits.kmpworkmanager.sample.debug.DebugSource
 import dev.brewkits.kmpworkmanager.sample.di.initKoin
 import dev.brewkits.kmpworkmanager.background.domain.TelemetryHook
+import dev.brewkits.kmpworkmanager.sample.logs.SampleCustomLogger
 import dev.brewkits.kmpworkmanager.sample.stats.TaskStatsManager
 import dev.brewkits.kmpworkmanager.utils.Logger
 import dev.brewkits.kmpworkmanager.sample.background.workers.AnalyticsAndroidWorker
@@ -93,6 +94,7 @@ class KMPWorkManagerApp : Application() {
             workerFactory = DemoWorkerFactory(),
             config = KmpWorkManagerConfig(
                 logLevel = Logger.Level.DEBUG_LEVEL,
+                customLogger = SampleCustomLogger,
                 telemetryHook = TaskStatsManager.asTelemetryHook(object : TelemetryHook {
                     override fun onTaskScheduled(event: TelemetryHook.TaskScheduledEvent) {
                         Logger.d("DEMO_TELEMETRY", "📅 Task scheduled: ${event.taskName} type=${event.triggerType} initialDelay=${event.initialDelayMs}ms")

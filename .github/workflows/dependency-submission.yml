@@ -7,9 +7,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: dependency-submission-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   submit-dependencies:
     runs-on: macos-latest
+    timeout-minutes: 20
 
     steps:
     - name: Checkout code

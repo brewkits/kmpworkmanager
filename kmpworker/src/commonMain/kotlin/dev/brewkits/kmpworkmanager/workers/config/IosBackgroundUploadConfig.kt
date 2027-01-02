@@ -37,10 +37,8 @@ import kotlinx.serialization.Serializable
  *   (`group.<bundleId>...`). When set, the underlying `NSURLSessionConfiguration` is
  *   configured with `sharedContainerIdentifier`, allowing a Share/Widget Extension in the
  *   same App Group to also initiate or observe transfers on this session. This shares only
- *   the *transport* — [dev.brewkits.kmpworkmanager.workers.builtins.BackgroundDownloadStateStore]
- *   (completion tracking) always writes to the main app's Application Support directory
- *   regardless of this setting, so an extension cannot read pending/complete transfer state
- *   today. See `docs/IOS_BACKGROUND_URL_SESSION.md`.
+ *   the *transport*. The library's record of its transfers follows the `appGroupIdentifier` of
+ *   `KmpWorkManager.initialize` instead. See `docs/IOS_BACKGROUND_URL_SESSION.md`.
  * @property allowsCellularAccess When `false`, the upload is suspended whenever the device is
  *   on cellular. Default `true`.
  * @property timeoutMs Per-request timeout. Default 30 minutes.

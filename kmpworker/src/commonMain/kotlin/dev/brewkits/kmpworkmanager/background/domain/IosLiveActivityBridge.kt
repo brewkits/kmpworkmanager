@@ -11,15 +11,15 @@ import kotlinx.coroutines.flow.StateFlow
  * **Usage from Swift:**
  * ```swift
  * // In your AppDelegate or SceneDelegate:
- * let bridge = IosLiveActivityBridge.shared
+ * let bridge = IosLiveActivityBridge.companion.shared
  * bridge.startObserving { progress in
  *     Task {
  *         guard let activity = self.currentActivity else { return }
  *         let contentState = UploadAttributes.ContentState(
- *             progress: Double(progress.percentage) / 100.0,
+ *             progress: Double(progress.progress) / 100.0,
  *             message: progress.message ?? ""
  *         )
- *         await activity.update(using: contentState)
+ *         await activity.update(.init(state: contentState, staleDate: nil))
  *     }
  * }
  * ```

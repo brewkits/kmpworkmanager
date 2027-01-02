@@ -1,0 +1,109 @@
+<svg width="960" height="300" viewBox="0 0 960 300" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bgDark" x1="0" y1="0" x2="960" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B0E17" />
+      <stop offset="55%" stop-color="#0F1322" />
+      <stop offset="100%" stop-color="#0A0D16" />
+    </linearGradient>
+    <linearGradient id="borderDark" x1="0" y1="0" x2="960" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7F52FF" stop-opacity="0.45" />
+      <stop offset="50%" stop-color="#334155" stop-opacity="0.4" />
+      <stop offset="100%" stop-color="#EC4899" stop-opacity="0.35" />
+    </linearGradient>
+    <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#A78BFA" />
+      <stop offset="50%" stop-color="#7F52FF" />
+      <stop offset="100%" stop-color="#EC4899" />
+    </linearGradient>
+    <radialGradient id="glowLeft" cx="180" cy="80" r="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7F52FF" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#7F52FF" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowRight" cx="760" cy="210" r="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <!-- Card frame -->
+  <rect x="1" y="1" width="958" height="298" rx="20" fill="url(#bgDark)" stroke="url(#borderDark)" stroke-width="1.5" />
+  <rect x="1" y="1" width="958" height="298" rx="20" fill="url(#glowLeft)" />
+  <rect x="1" y="1" width="958" height="298" rx="20" fill="url(#glowRight)" />
+
+  <!-- Top eyebrow pill -->
+  <rect x="40" y="36" width="266" height="26" rx="13" fill="#171C30" stroke="#7F52FF" stroke-opacity="0.45" stroke-width="1" />
+  <circle cx="56" cy="49" r="4" fill="#A78BFA" />
+  <text x="68" y="53" fill="#C4B5FD" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="11" font-weight="600" letter-spacing="0.6">BREWKITS · KOTLIN MULTIPLATFORM</text>
+
+  <!-- Mini icon + Wordmark -->
+  <g transform="translate(40, 80)">
+    <rect x="0" y="0" width="48" height="48" rx="13" fill="#15192B" stroke="#7F52FF" stroke-opacity="0.6" stroke-width="1.5" />
+    <path d="M11 18 L19 35 L24 23 L29 35 L37 18" stroke="url(#brandGrad)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="37" cy="18" r="3.5" fill="#34D399" />
+    <text x="62" y="34" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="32" font-weight="800" letter-spacing="-0.8">KMP WorkManager</text>
+  </g>
+
+  <!-- Subtitle (kept well left of x=576 right panel) -->
+  <text x="40" y="156" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="15" font-weight="500">
+    Unified background scheduling &amp; crash-resilient task chains
+  </text>
+  <text x="40" y="178" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="14">
+    for Android <tspan fill="#E2E8F0" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="12.5">WorkManager 2.10</tspan> &amp; iOS <tspan fill="#E2E8F0" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="12.5">BGTaskScheduler</tspan>.
+  </text>
+
+  <!-- Feature capability chips -->
+  <g transform="translate(40, 208)" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11" font-weight="500">
+    <rect x="0" y="0" width="130" height="28" rx="8" fill="#131829" stroke="#334155" />
+    <text x="65" y="18" text-anchor="middle" fill="#E2E8F0">Zero-Ktor Core</text>
+
+    <rect x="138" y="0" width="156" height="28" rx="8" fill="#131829" stroke="#334155" />
+    <text x="216" y="18" text-anchor="middle" fill="#E2E8F0">CRC32 Step Chains</text>
+
+    <rect x="302" y="0" width="116" height="28" rx="8" fill="#131829" stroke="#334155" />
+    <text x="360" y="18" text-anchor="middle" fill="#E2E8F0">KSP Codegen</text>
+
+    <rect x="0" y="36" width="174" height="28" rx="8" fill="#131829" stroke="#334155" />
+    <text x="87" y="54" text-anchor="middle" fill="#A78BFA">Optional Ktor 3 HTTP</text>
+
+    <rect x="182" y="36" width="178" height="28" rx="8" fill="#131829" stroke="#334155" />
+    <text x="271" y="54" text-anchor="middle" fill="#34D399">1,676 Automated Tests</text>
+  </g>
+
+  <!-- Right Panel: Live Chain Recovery Schematic -->
+  <g transform="translate(574, 32)">
+    <rect x="0" y="0" width="350" height="236" rx="14" fill="#0D1220" stroke="#1E293B" stroke-width="1.5" />
+    <rect x="1" y="1" width="348" height="33" rx="13" fill="#131A2E" />
+    <rect x="1" y="20" width="348" height="14" fill="#131A2E" />
+    <circle cx="18" cy="17" r="4.5" fill="#EF4444" fill-opacity="0.8" />
+    <circle cx="32" cy="17" r="4.5" fill="#F59E0B" fill-opacity="0.8" />
+    <circle cx="46" cy="17" r="4.5" fill="#10B981" fill-opacity="0.8" />
+    <text x="64" y="21" fill="#94A3B8" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="10.5">transcode-pipeline · iOS BGTask</text>
+
+    <!-- Step 1 -->
+    <rect x="18" y="48" width="314" height="32" rx="7" fill="#111C2D" stroke="#10B981" stroke-opacity="0.35" />
+    <circle cx="34" cy="64" r="6" fill="#10B981" />
+    <path d="M31.5 64 L33.5 66 L37 62" stroke="#052E16" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="48" y="68" fill="#E2E8F0" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11">01 DownloadWorker</text>
+    <text x="318" y="68" text-anchor="end" fill="#34D399" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="10">CRC32 OK</text>
+
+    <!-- Step 2 -->
+    <rect x="18" y="88" width="314" height="32" rx="7" fill="#111C2D" stroke="#10B981" stroke-opacity="0.35" />
+    <circle cx="34" cy="104" r="6" fill="#10B981" />
+    <path d="M31.5 104 L33.5 106 L37 102" stroke="#052E16" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="48" y="108" fill="#E2E8F0" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11">02 ValidateWorker</text>
+    <text x="318" y="108" text-anchor="end" fill="#34D399" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="10">OutputMerged</text>
+
+    <!-- iOS Expiry / Process Death Banner -->
+    <rect x="18" y="128" width="314" height="24" rx="5" fill="#2A1810" stroke="#F59E0B" stroke-opacity="0.45" stroke-dasharray="3 3" />
+    <text x="175" y="144" text-anchor="middle" fill="#FCD34D" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="10">⚡ BGTask budget guard (85%) -&gt; state flushed</text>
+
+    <!-- Step 3 Resumed -->
+    <rect x="18" y="160" width="314" height="34" rx="7" fill="#1B1738" stroke="#8B5CF6" stroke-width="1.2" />
+    <circle cx="34" cy="177" r="6" fill="#8B5CF6" />
+    <text x="48" y="181" fill="#F8FAFC" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="11" font-weight="600">03 TranscodeWorker</text>
+    <text x="318" y="181" text-anchor="end" fill="#C4B5FD" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="10">RESUMED #03</text>
+
+    <!-- Footer telemetry line -->
+    <text x="20" y="217" fill="#64748B" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="10">04 UploadWorker queued · Low Power floor: 50%</text>
+  </g>
+</svg>

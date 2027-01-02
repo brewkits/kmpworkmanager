@@ -191,11 +191,7 @@ scheduler.enqueue(
     workerClassName = "VideoProcessingWorker",
     constraints = Constraints(
         isHeavyTask = true, // Uses KmpHeavyWorker (foreground service)
-        requiresCharging = true,
-        systemConstraints = setOf(
-            SystemConstraint.REQUIRE_BATTERY_NOT_LOW,
-            SystemConstraint.DEVICE_IDLE
-        )
+        systemConstraints = setOf(SystemConstraint.REQUIRE_BATTERY_NOT_LOW)
     ),
     inputJson = """{"videoId": "$videoId"}"""
 )
@@ -210,9 +206,7 @@ scheduler.enqueue(
     workerClassName = "MLTrainingWorker",
     constraints = Constraints(
         isHeavyTask = true,
-        requiresCharging = true,
-        requiresUnmeteredNetwork = true, // Download dataset
-        systemConstraints = setOf(SystemConstraint.DEVICE_IDLE)
+        requiresUnmeteredNetwork = true // Download dataset
     )
 )
 ```
@@ -235,6 +229,8 @@ scheduler.enqueue(
 **Requirements**:
 - [Entries in the manifest](platform-setup.md#heavy-tasks)
 - Shows persistent notification while running (Android requirement)
+- Schedule them while the app is open. Since Android 12, a foreground service usually cannot start from the background,
+  which is where a task that waits for power or an idle device would start
 
 ---
 
@@ -504,7 +500,7 @@ class PhotoUploadWorker(private val api: Api) : Worker {
 }
 ```
 
-**On iOS**, a task has 25 seconds, and a task of a chain 20. See [iOS Best Practices](ios-best-practices.md).
+**On iOS**, a task has 25 seconds, and a task of a chain 120. iOS can stop either earlier. See [iOS Best Practices](ios-best-practices.md).
 
 ---
 

@@ -14,7 +14,7 @@ import kotlin.test.*
  * every OS-level dependency is injected, so this exercises the enumeration + filter logic in
  * isolation.
  *
- * Naming convention: `VXYZ...Test` per CLAUDE.md — 3.4.0's.
+ * Naming convention: `VXYZ...Test` per CONTRIBUTING.md — 3.4.0's.
  */
 class V340QueryIosTasksTest {
 

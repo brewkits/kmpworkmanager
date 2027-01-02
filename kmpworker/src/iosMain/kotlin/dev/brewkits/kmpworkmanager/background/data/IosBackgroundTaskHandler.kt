@@ -48,8 +48,8 @@ import platform.Foundation.*
  * BGTaskScheduler.shared.register(forTaskWithIdentifier: "my-sync-task", using: nil) { task in
  *     IosBackgroundTaskHandler.shared.handleSingleTask(
  *         task: task,
- *         scheduler: koinIos.getScheduler(),
- *         executor: myTaskExecutor  // SingleTaskExecutor instance
+ *         scheduler: SetupKt.kmpScheduler(),
+ *         executor: SetupKt.kmpExecutor()
  *     )
  * }
  * ```
@@ -59,7 +59,7 @@ import platform.Foundation.*
  * BGTaskScheduler.shared.register(forTaskWithIdentifier: "kmp_chain_executor_task", using: nil) { task in
  *     IosBackgroundTaskHandler.shared.handleChainExecutorTask(
  *         task: task,
- *         chainExecutor: myChainExecutor  // ChainExecutor instance
+ *         chainExecutor: SetupKt.kmpChainExecutor()
  *     )
  * }
  * ```
@@ -318,6 +318,7 @@ object IosBackgroundTaskHandler {
             // Before the task is completed, after which iOS may suspend the app at any moment.
             try {
                 withContext(NonCancellable) { requestNext() }
+            // gate:allow-cancellation NonCancellable block; task must still complete below
             } catch (e: Exception) {
                 Logger.e(LogTags.SCHEDULER, "Cannot request the next BGTask", e)
             }

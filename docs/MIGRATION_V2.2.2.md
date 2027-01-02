@@ -260,7 +260,7 @@ IosFileStorageConfig(
 
 ---
 
-### 🤖 Android: Event Store Cleanup (Automatic)
+### 📱 Android: Event Store Cleanup (Automatic)
 
 **Problem Solved:** Probabilistic cleanup (10% random) was unreliable
 

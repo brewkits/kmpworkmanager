@@ -4,7 +4,11 @@
 
 KMP WorkManager provides `IosLiveActivityBridge` — a thin Kotlin/Native bridge that
 relays background worker progress (`WorkerProgress`) to Swift so your host app can
-update Live Activities (Lock Screen widgets and Dynamic Island indicators) in real time.
+update Live Activities (Lock Screen widgets and Dynamic Island indicators).
+
+> **Only while your app runs.** The bridge forwards progress inside the app's process. When iOS suspends or ends the
+> app, updates stop until it runs again. To update a Live Activity at any time, send ActivityKit push notifications
+> from your server.
 
 > **Architecture principle:** Kotlin owns the data model and the background execution;
 > Swift owns the `ActivityKit` types and the UI. No `ActivityKit` symbols leak into Kotlin.
@@ -75,19 +79,19 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     ) -> Bool {
 
         // Wire up progress bridge for a specific task:
-        IosLiveActivityBridge.shared.startObserving(taskId: "my-upload-task") { [weak self] progress in
+        IosLiveActivityBridge.companion.shared.startObserving(taskId: "my-upload-task") { [weak self] progress in
             Task { @MainActor in
                 guard let activity = self?.currentActivity else { return }
                 let newState = UploadAttributes.ContentState(
-                    progress: Double(progress.percentage) / 100.0,
+                    progress: Double(progress.progress) / 100.0,
                     message: progress.message ?? ""
                 )
-                await activity.update(using: newState)
+                await activity.update(.init(state: newState, staleDate: nil))
             }
         }
 
-        // Or listen to ALL tasks (pass null for taskId):
-        // IosLiveActivityBridge.shared.startObserving(taskId: nil) { progress in ... }
+        // Or listen to ALL tasks (pass nil for taskId):
+        // IosLiveActivityBridge.companion.shared.startObserving(taskId: nil) { progress in ... }
 
         return true
     }
@@ -100,7 +104,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
 ```swift
 // Call this from a TaskEventBus observer or after the worker finishes:
-IosLiveActivityBridge.shared.stopObserving(taskId: "my-upload-task")
+IosLiveActivityBridge.companion.shared.stopObserving(taskId: "my-upload-task")
 
 // End the Live Activity itself:
 await currentActivity?.end(nil, dismissalPolicy: .immediate)
@@ -145,7 +149,7 @@ automatically — no additional wiring required.
 
 **Q: Progress updates are not reaching my Live Activity.**
 - Verify `ActivityAuthorizationInfo().areActivitiesEnabled` is `true` at the call site.
-- Ensure the task ID passed to `startObserving` matches exactly the ID used in `scheduler.enqueue()`.
+- Ensure the task ID passed to `startObserving` matches exactly the ID used in `scheduler.enqueue()`. For a task of a chain, it is the ID of the chain.
 - Live Activity updates are throttled by iOS — you may see a few-second delay on battery-saving devices.
 
 **Q: Bridge fires on a background thread.**

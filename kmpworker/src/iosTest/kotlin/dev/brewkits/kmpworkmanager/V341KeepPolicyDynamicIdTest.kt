@@ -20,7 +20,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Each test gets its own `baseDirectory`, per CLAUDE.md's iOS convention.
+ * Each test gets its own `baseDirectory`, as CONTRIBUTING.md asks for iOS.
  *
  * It did not until v3.5.0: both tests used `NativeTaskScheduler()`'s default constructor,
  * which points at the process-wide storage location that every other test in this binary also

@@ -1,32 +1,50 @@
 <svg width="240" height="240" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <!-- 3-stop diagonal gradient: indigo-800 → violet-600 → pink-500 -->
-    <linearGradient id="bgGrad" x1="28" y1="8" x2="212" y2="232" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#3730A3" />
-      <stop offset="55%" stop-color="#7C3AED" />
+    <linearGradient id="bgSurface" x1="20" y1="16" x2="220" y2="224" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#131726" />
+      <stop offset="55%" stop-color="#0D101B" />
+      <stop offset="100%" stop-color="#080A12" />
+    </linearGradient>
+    <linearGradient id="borderStroke" x1="24" y1="16" x2="216" y2="224" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.7" />
+      <stop offset="50%" stop-color="#6366F1" stop-opacity="0.25" />
+      <stop offset="100%" stop-color="#EC4899" stop-opacity="0.55" />
+    </linearGradient>
+    <linearGradient id="kotlinAccent" x1="54" y1="62" x2="186" y2="178" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A78BFA" />
+      <stop offset="48%" stop-color="#7F52FF" />
       <stop offset="100%" stop-color="#EC4899" />
     </linearGradient>
-    <!-- Radial inner glow centered on the W -->
-    <radialGradient id="innerGlow" cx="120" cy="120" r="110" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.18" />
-      <stop offset="70%" stop-color="#FFFFFF" stop-opacity="0.04" />
-      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    <linearGradient id="emeraldPulse" x1="146" y1="146" x2="190" y2="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+    <radialGradient id="topGlow" cx="96" cy="56" r="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7F52FF" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#7F52FF" stop-opacity="0" />
     </radialGradient>
   </defs>
 
-  <!-- Outer hexagon background -->
-  <path d="M120 8 L212 60 L212 180 L120 232 L28 180 L28 60 Z"
-        fill="url(#bgGrad)" />
+  <!-- Squircle container -->
+  <rect x="16" y="16" width="208" height="208" rx="48" fill="url(#bgSurface)" />
+  <rect x="16" y="16" width="208" height="208" rx="48" fill="url(#topGlow)" />
+  <rect x="17.5" y="17.5" width="205" height="205" rx="46.5" stroke="url(#borderStroke)" stroke-width="3" />
 
-  <!-- Inner hexagon subtle highlight ring -->
-  <path d="M120 22 L202 68 L202 172 L120 218 L38 172 L38 68 Z"
-        fill="url(#innerGlow)" />
+  <!-- Subtle engineering grid lines -->
+  <line x1="48" y1="120" x2="192" y2="120" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1" />
+  <line x1="120" y1="48" x2="120" y2="192" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1" />
 
-  <!-- Letter W — bold, clean, white -->
-  <path d="M64 76 L94 164 L120 110 L146 164 L176 76 L152 76 L132 136 L120 90 L108 136 L88 76 Z"
-        fill="white" />
+  <!-- Resilient step-chain pipeline motif forming an abstract 'W' trajectory -->
+  <path d="M58 84 L90 156 L120 100 L150 156 L182 84"
+        stroke="url(#kotlinAccent)"
+        stroke-width="16"
+        stroke-linecap="round"
+        stroke-linejoin="round" />
 
-  <!-- Speed accent — small lightning bolt bottom-center of W (soft amber) -->
-  <path d="M115 140 L105 160 L113 160 L100 180 L125 152 L115 152 Z"
-        fill="#FDE68A" />
+  <!-- Persisted checkpoint nodes -->
+  <circle cx="58" cy="84" r="11" fill="#0D101B" stroke="#A78BFA" stroke-width="5" />
+  <circle cx="120" cy="100" r="11" fill="#0D101B" stroke="#8B5CF6" stroke-width="5" />
+  <circle cx="182" cy="84" r="13" fill="url(#emeraldPulse)" stroke="#0D101B" stroke-width="4" />
+  <!-- Checkmark inside terminal node -->
+  <path d="M177 84.5 L180.5 88 L187.5 80.5" stroke="#06281E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
 </svg>

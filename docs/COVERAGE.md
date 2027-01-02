@@ -1,6 +1,6 @@
 # Test coverage — what is measured, and what is not
 
-**Last updated:** 2026-09-10 · **Applies to:** v3.5.0
+**Last updated:** 2027-01-02 · **Applies to:** v3.5.3
 
 This document exists to answer one question honestly: *how much of this library is covered
 by automated tests, and how much of that is actually measured rather than asserted?*
@@ -11,12 +11,12 @@ by automated tests, and how much of that is actually measured rather than assert
 
 | Area | Tests | Line coverage | How it is measured |
 |---|---:|---|---|
-| `kmpworker` — JVM/Android side | 253 | 74.3% measured, **≥ 70%** (CI-enforced floor) | Kover |
-| `kmpworker-http` | 105 | 77.5% measured, **≥ 74%** (CI-enforced floor) | Kover |
-| `kmpworker` — `commonMain` | 485 | included in the Kover figures above | Kover, via the JVM/Android target |
-| `kmpworker` — `iosMain` | 625 | **not measured** | — |
-| `kmpworker-ksp` | 29 | not measured | — |
-| `kmpworker-testing` | 8 | not measured | — |
+| `kmpworker` — JVM/Android side (`androidUnitTest` + `androidInstrumentedTest`) | 289 *(213 + 76)* | 74.3% measured, **≥ 70%** (CI-enforced floor) | Kover |
+| `kmpworker-http` (`commonTest` + `iosTest`) | 144 *(129 + 15)* | 77.5% measured, **≥ 74%** (CI-enforced floor) | Kover |
+| `kmpworker` — `commonMain` (`commonTest`) | 490 | included in the Kover figures above | Kover, via the JVM/Android target |
+| `kmpworker` — `iosMain` (`iosTest`) | 710 | **not measured** | — |
+| `kmpworker-ksp` (`test`) | 30 | not measured | — |
+| `kmpworker-testing` (`commonTest`) | 13 | not measured | — |
 
 The floors are declared in each module's `build.gradle.kts` (`kover { reports { verify { rule
 { minBound(...) } } } }`) and enforced by `koverVerify`, which runs as part of `./gradlew
@@ -39,19 +39,20 @@ CI publishes the same HTML as a downloadable artifact on every push to `main`
 
 **Kover cannot instrument Kotlin/Native.** It works by instrumenting JVM bytecode, and
 `iosMain` never becomes JVM bytecode. So the largest and most intricate part of this library
-— roughly 12,200 lines implementing the queue, chain executor, file storage and BGTask
+— roughly 12,300 lines implementing the queue, chain executor, file storage and BGTask
 integration that exist *because* iOS has no WorkManager — has **no line-coverage number at
 all**.
 
 What can be said about it factually:
 
-- It carries **625 tests**, more than any other single source set in the project.
+- It carries **726 tests**, more than any other single source set in the project (out of **1,704 tests total** across all 8 source sets).
 - Those tests include the failure modes that matter most for a background-task library:
   `QA_PersistenceResilienceTest` (a 100-step chain killed at step 50 resumes at exactly step
   50), `AppendOnlyQueueCrcCorruptionTest`, `QueueCorruptionTest`,
   `QA_IosChainReplaceConcurrencyTest`, `IosRaceConditionTest`, `GracefulShutdownTest`.
-- Two stress tests (`IosStorageStressTest`, `IosDynamicTaskDispatcherTest`) are excluded from
-  the default run because they are flaky on constrained CI runners.
+- Three of them are stress tests that return at once unless `KMP_RUN_STRESS_TESTS=1` is set, because they are
+  sensitive to the load of the machine: one each in `IosStorageStressTest`, `IosDynamicTaskDispatcherTest` and
+  `StoragePerformanceAndStressTest`.
 
 What **cannot** be said: any percentage. A test count is not coverage — it says nothing about
 which branches are reached.

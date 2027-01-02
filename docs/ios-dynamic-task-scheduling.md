@@ -1,87 +1,69 @@
-# KMP WorkManager - iOS Dynamic Task Scheduling Limitation & Solutions
+# Dynamic Task IDs on iOS
 
-## 1. The Core Problem (Root Cause)
+On iOS, every identifier that an app submits to `BGTaskScheduler` has to be listed in `Info.plist`. This library lets you
+use any task ID at runtime, such as `"upload-$photoId"`. This page explains how, and what it costs.
 
-This issue stems from the fundamental platform disparity between how Android and iOS handle background tasks.
+## 1. The problem
 
-### iOS `BGTaskScheduler` Design
-* Apple designed `BGTaskScheduler` around the concept of a **"Category of Work"** rather than discrete, individual task items.
-* Every Task Identifier must be statically declared before compilation in the `Info.plist` file under the `BGTaskSchedulerPermittedIdentifiers` array.
-* If an application (or library) attempts to submit a `submitTaskRequest` with a dynamically generated ID at runtime (e.g., `photo-upload-123`), the iOS operating system will **reject it immediately** because the ID is not listed in `Info.plist`.
-* A common workaround is to declare a single static ID (e.g., `photo-upload`) and pass dynamic data/parameters. However, iOS treats these as the **same task**. Consequently, if you schedule 3 photos in a row using the same static ID, iOS will overwrite the previous tasks, leading to data loss for the first two tasks.
+- `BGTaskScheduler` refuses a request whose identifier is not in `BGTaskSchedulerPermittedIdentifiers`.
+- It keeps one waiting request for each identifier. A second one replaces the first, so three photos under one
+  identifier would leave only the last.
 
-### Android `WorkManager` Comparison
-* Android provides maximum flexibility. Developers can use dynamically generated IDs (like UUIDs) and enqueue thousands of tasks. WorkManager automatically handles the internal queue, batching, and communication with the OS's `JobScheduler` or `AlarmManager` via its own internal SQLite/Room database.
+Android's WorkManager has neither limit: it takes any ID and keeps its own queue.
 
----
+## 2. Setup
 
-## 2. How It Worked Before 2.4.3
+Add two identifiers, once, and register a handler for each (see
+[Platform Setup](platform-setup.md)):
 
-The `NativeTaskScheduler` in the library's `iosMain` source set directly maps a developer's Task ID 1:1 to an iOS `BGTaskRequest`.
-* When a developer calls `schedule(id = "photo-123")`, the library attempts to submit `photo-123` directly to iOS. This shifts the burden of static ID management and the risk of task rejection entirely onto the developer.
-* The library currently offers `ExistingPolicy` options like `REPLACE` or `KEEP`, but these rely on the iOS API to cancel and recreate tasks. This exacerbates the data loss issue when developers use the static ID workaround, as the latest task will simply cancel and replace the previous ones.
+```xml
+<key>BGTaskSchedulerPermittedIdentifiers</key>
+<array>
+    <string>kmp_master_dispatcher_task</string>
+    <string>kmp_chain_executor_task</string>
+</array>
+```
 
----
+- `kmp_master_dispatcher_task` runs single tasks whose ID is not in `Info.plist`.
+- `kmp_chain_executor_task` runs task chains.
 
-## 3. Solutions & Workarounds
+## 3. How it works
 
-To thoroughly resolve this issue and abstract away the platform limitations, a **Queue / Dispatcher Pattern** must be implemented.
+1. `scheduler.enqueue(id = "upload-42", ...)` looks for the ID in `Info.plist`.
+2. If it is there, the task gets its own request to iOS. If not, the library saves the task to its own queue on disk and
+   submits one request for `kmp_master_dispatcher_task`.
+3. When iOS wakes the app, `DynamicTaskDispatcher` runs the waiting tasks one after the other, as long as the time lasts.
+4. If tasks are left, it asks iOS for another run.
 
-### Option 1: Handle at the Application Layer (Consumer App) - Current Workaround
-* **Mechanism:** Instead of scheduling individual files (e.g., `photo-123`), the application saves the list of files to be uploaded into a local database (Room, SQLDelight, or File Storage).
-* The app then calls `KMPWorkManager.schedule()` using a **single static ID** (e.g., `dispatcher_task`) that has been properly declared in `Info.plist`.
-* When the Worker executes, the application's `doWork` logic queries the local database and uploads the pending files sequentially or concurrently.
-* *Pros:* Works right now without library changes.
-* *Cons:* Poor Developer Experience (DX). It forces developers to reinvent a queuing system for every project on iOS.
+## 4. History
 
-### Option 2: Handle at the Library Layer (KMP WorkManager) - 🔥 Recommended Future Architecture 🔥
-For the library to be truly "Production-ready," it must hide this complexity and provide an API that works identically across both platforms.
-* **Leverage Existing Storage:** The KMP WorkManager library already contains `IosFileStorage` and queuing mechanisms (seen in `ChainExecutor`).
-* **Internal Queue:** When a developer calls `schedule(dynamic_id)` on iOS, the library **DOES NOT** immediately submit it to iOS. Instead, the library saves this task request into its own internal File System or Database.
-* **The Master Dispatcher:** The library defines a default, static identifier (e.g., `dev.brewkits.kmpworkmanager.master_dispatcher`) and instructs developers to add this single key to their `Info.plist`.
-* **Execution:** Whenever a new task is added to the internal queue, the library submits the `master_dispatcher` task to iOS (if not already pending). When iOS wakes up the app, the library automatically reads its internal queue, launches the appropriate Workers for all pending `dynamic_id`s, and removes them from the queue upon completion.
-
----
-
-## 4. Implementation in v2.4.3: The Master Dispatcher
-
-As of version **2.4.3**, KMP WorkManager has implemented **Option 2** (the Library-layer Queue/Dispatcher pattern).
-
-### How it works now:
-1.  **Transparency**: Developers can call `scheduler.enqueue(id = "any-dynamic-id", ...)` just like on Android.
-2.  **Automatic Routing**: The library checks if the `id` is listed in `Info.plist`. If it is NOT, the library automatically routes the task through an internal `AppendOnlyQueue` and schedules a single static task: `kmp_master_dispatcher_task`.
-3.  **The Single Plist Entry**: Developers only need to add one entry to their `Info.plist` to support unlimited dynamic task IDs:
-    ```xml
-    <key>BGTaskSchedulerPermittedIdentifiers</key>
-    <array>
-        <string>kmp_master_dispatcher_task</string>
-    </array>
-    ```
-4.  **Batch Execution**: When iOS fires the master dispatcher, the library's `DynamicTaskDispatcher` drains the internal queue, executing all pending tasks within the available background budget.
-
-This architecture delivers a seamless, unified Developer Experience (DX) across Android and iOS, perfectly aligning with the "Write once, run anywhere" philosophy of Kotlin Multiplatform.
-
----
+Before v2.4.3, a task ID was handed to iOS as it was, so it had to be in `Info.plist`, and apps had to build a queue of
+their own. The dispatcher was added in v2.4.3.
 
 ## 5. Known Trade-off: One Request for All Dynamic Tasks
 
-The master dispatcher always submits `kmp_master_dispatcher_task` as a **`BGProcessingTaskRequest`**. The request *type* is always `BGProcessingTaskRequest`, never `BGAppRefreshTaskRequest` — see "Why not `BGAppRefreshTaskRequest`?" below for why that's deliberate, not an oversight.
+All dynamic tasks share one request, always a `BGProcessingTaskRequest`.
 
-* **Why unconstrained by default:** a dynamic-task queue is typically mixed (some tasks need network, some don't; some are light, some are heavy). Submitting an unconstrained `BGProcessingTaskRequest` lets non-network tasks run opportunistically even while offline — each worker still checks its own `Constraints.requiresNetwork` at execution time and fails/retries if unmet. Constraining the dispatcher itself would block the *whole* batch on the strictest pending task.
-* **What the request asks for:** it is derived from all waiting dynamic tasks. It requires a network only if **every** one of them does, and its earliest date is when the first of them is due. A delay, a window, a period, the wait after a failed attempt and the wait for a constraint all count for that date.
-* **What is checked when iOS wakes the app:** each task runs only if it is due and its constraints are met. Otherwise it stays in the queue, which does not cost it an attempt.
-* **This only affects dynamic task IDs.** A task scheduled with a **static ID declared in `Info.plist`** goes through `createBackgroundTaskRequest()` directly and correctly becomes a `BGAppRefreshTaskRequest` when `Constraints.isHeavyTask = false`.
+- **What the request asks for:** it requires a network only if **every** waiting task does, and external power only if
+  every one requires charging. Otherwise the strictest task would hold back all others. Its earliest date is when the
+  first task is due. A delay, a window, a period, the wait after a failed attempt and the wait for a constraint all
+  count for that date.
+- **What is checked when iOS wakes the app:** each task runs only if it is due and its constraints are met. Otherwise it
+  stays in the queue, which does not cost it an attempt.
+- **Only dynamic IDs are affected.** A task whose ID is in `Info.plist` has its own request: a
+  `BGAppRefreshTaskRequest`, or a `BGProcessingTaskRequest` with `isHeavyTask = true`.
 
 ### Why not `BGAppRefreshTaskRequest` when the queue is all-light?
 
-This was the original ask in [discussion #78](https://github.com/brewkits/kmpworkmanager/discussions/78) — use the cheaper, better-scheduled `BGAppRefreshTaskRequest` when every pending task is light. It turns out **not to be safe** with the current batch executor, so it's deliberately not implemented:
+This was asked in [discussion #78](https://github.com/brewkits/kmpworkmanager/discussions/78). It is not safe with the
+way the dispatcher works:
 
-* `BGAppRefreshTask` has a hard ceiling of **~30 seconds with no extension API** (see [IOS_BGTASK_LIMITS.md § 1](./IOS_BGTASK_LIMITS.md)).
-* `DynamicTaskDispatcher.executePendingTasks` dequeues and runs tasks in a loop; a single dequeued task may run up to `SingleTaskExecutor.DEFAULT_TIMEOUT_MS` (**25 seconds**) before its own per-task timeout fires.
-* 25s of worker execution plus BGTask wake latency and completion/cleanup overhead leaves no safe margin under a 30s hard ceiling — not even for a *single* queued task, let alone a batch. Unlike a static light task (one task, one `BGAppRefreshTask` window, by construction), the master dispatcher is a **batch** processor sized for `BGProcessingTask`'s multi-minute budget; "every pending task is light" does not mean "the batch fits in 30 seconds."
-* Making this safe would require the dispatcher to know it's running under an App Refresh budget and cap itself to (at most) one task with a much smaller per-task timeout — plus verification on a physical device, since the Simulator doesn't model real `BGTaskScheduler` timing (see the iOS Simulator Fallback warning in `NativeTaskScheduler.kt`).
+- An app refresh gets about 30 seconds, see [iOS Hard Limits](IOS_BGTASK_LIMITS.md#2-time-budget-exhaustion-0x8badf00d-sigkill).
+- One task may take up to 25 seconds (`SingleTaskExecutor.DEFAULT_TIMEOUT_MS`). With the start of the app and the
+  clean-up, that leaves no margin for one task, and none for a queue.
 
-Tracked as follow-up scope in [brewkits/kmpworkmanager#79](https://github.com/brewkits/kmpworkmanager/issues/79) if it's worth pursuing later.
+It would need a dispatcher that knows its budget and runs at most one short task, tested on a real device.
+[Issue #79](https://github.com/brewkits/kmpworkmanager/issues/79) tracks this.
 
-**Workaround today:** for lightweight, network-bound, latency-sensitive work, declare a dedicated static ID in `BGTaskSchedulerPermittedIdentifiers` instead of relying on the dynamic-task/master-dispatcher path — that's still the only way to get an actual `BGAppRefreshTaskRequest` for iOS background work in this library.
-
+**If you need an app refresh request today**, give the task an identifier of its own in `Info.plist` and register
+`handleSingleTask` for it.

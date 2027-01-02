@@ -1,29 +1,15 @@
 # 🏗️ KMP WorkManager Architecture
 
-This document provides a technical deep dive into the design and implementation of KMP WorkManager. It explains how we bridge the gap between Android's process-based backgrounding and iOS's task-based opportunistic scheduling.
+How KMP WorkManager is built, and how it bridges Android's WorkManager and the opportunistic scheduling of iOS.
 
 ## 📐 High-Level Architecture
 
 KMP WorkManager is built on a layered architecture that prioritizes **Clean Boundaries** and **Platform Integrity**.
 
-```mermaid
-graph TD
-    UserApp[User Application] --> CommonAPI[Common API: BackgroundTaskScheduler]
-    CommonAPI --> AndroidEngine[Android Engine: WorkManager + AlarmManager]
-    CommonAPI --> IOSEngine[iOS Engine: BGTaskScheduler + custom Executor]
-    
-    subgraph "iOS Execution Engine"
-        IOSEngine --> MasterDispatcher[Master Dispatcher]
-        MasterDispatcher --> BinaryQueue[Binary Append-Only Queue]
-        BinaryQueue --> ChainExecutor[Chain Executor]
-        BinaryQueue --> SingleExecutor[Single Task Executor]
-    end
-    
-    subgraph "Reliability Layer"
-        BinaryQueue --> Okio[Okio Streaming O:1 RAM]
-        BinaryQueue --> CRC32[CRC32 Integrity Check]
-    end
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/architecture-dark.svg" />
+  <img src="../assets/architecture-light.svg" width="960" alt="KMP WorkManager System Architecture" />
+</picture>
 
 ---
 
@@ -32,10 +18,10 @@ graph TD
 Background work is inherently concurrent. We follow a strict threading policy to ensure zero hangs on the Main thread.
 
 ### 1. Threading Policy
-- **Android**: All scheduling calls (`enqueue`) are dispatched to `Dispatchers.Default`. The actual work runs on WorkManager's worker pool.
+- **Android**: `enqueue` runs in the caller's coroutine and hands the request to WorkManager, which stores it on its own threads. Workers run on `Dispatchers.IO`.
 - **iOS**: 
-    - **Scheduling**: Offloaded to `IosDispatchers.IO`. 
-    - **Execution**: Workers run within a `Managed Scope`. If the OS expiration handler fires, we use an `AtomicInt` flag and `Job.cancel()` to ensure a sub-second graceful shutdown.
+    - **Scheduling**: File access runs on background dispatchers (`Dispatchers.Default`, `IosDispatchers.IO`).
+    - **Execution**: Workers run in a `CoroutineScope` that the library owns. When the expiration handler fires, an `AtomicInt` flag stops new work and the running job is cancelled. The `BGTask` is completed when the job has ended, or after 3 seconds at the latest.
 
 ### 2. Thread Safety
 - **Queue:** one lock per directory, shared by all instances in the process, protects each `AppendOnlyQueue`.
@@ -50,7 +36,7 @@ Background work is inherently concurrent. We follow a strict threading policy to
 iOS's `BGTaskScheduler` normally requires every task ID to be hardcoded in `Info.plist`. To support **Dynamic Task IDs**, we developed a dispatcher of our own.
 
 ### 1. The Append-Only Binary Queue
-- **Integrity**: Every record is prefixed with a CRC32 checksum.
+- **Integrity**: Every record is stored with its length and a CRC32 checksum.
 - **Resilience**: A write cut short by a kill is dropped, and a damaged record costs only itself; the records after it stay. Reordering writes a new file and swaps it in, so a crash leaves the old or the new queue, never part of one.
 - **Memory**: Only the position of each record is kept in RAM, not its content.
 
@@ -60,17 +46,17 @@ iOS's `BGTaskScheduler` normally requires every task ID to be hardcoded in `Info
 
 | Event | System Behavior | Recovery Action |
 | :--- | :--- | :--- |
-| **Process Death** | Immediate kill by OS. | Current step status is saved. Next wake-up resumes from exactly that step. |
+| **Process Death** | Immediate kill by OS. | Finished steps are saved. The step that was interrupted runs again at the next wake-up, unless one of its tasks has `isIdempotent = false`. |
 | **Queue Corruption**| A record does not match its CRC32. | That record is skipped, all others stay. |
 | **Disk Full** | `IOException` on write. | Scheduling returns `REJECTED_OS_POLICY`. An unfinished write is dropped at the next start. |
 | **iOS Expiration** | System calls `expirationHandler`. | `ChainExecutor` stops current worker, flushes all pending progress, and puts the chain back into the queue for the next run. |
 
 ---
 
-## 🤖 Android Subsystem: WorkManager Integration
+## 📱 Android Subsystem: WorkManager Integration
 
 ### 1. Immediate Execution Logic
-Android's `PeriodicWorkRequest` has a minimum interval of 15 minutes. To support "immediate" first-runs, we dynamically calculate the `flexMs` and `initialDelay` to satisfy WorkManager's internal scheduling window while ensuring the task starts as soon as possible.
+Android's `PeriodicWorkRequest` has a minimum interval of 15 minutes. With `runImmediately = true` and no `flexMs`, the library passes the whole interval as the flex window, so the first run may start at once. With `runImmediately = false`, it sets an initial delay of one interval.
 
 ---
 
@@ -82,4 +68,4 @@ Android's `PeriodicWorkRequest` has a minimum interval of 15 minutes. To support
 ---
 
 **Last Updated:** December 2026
-**Version:** 3.5.2
+**Version:** 3.5.3

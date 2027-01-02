@@ -38,12 +38,12 @@ assignees: ''
 - [ ] iOS
 - [ ] Both
 
-## Affected Module
+## Affected Artifact / Module
 
-- [ ] kmpworker (core scheduling)
-- [ ] kmpworker-http (built-in HTTP workers)
-- [ ] kmpworker-ksp (code generation)
-- [ ] kmpworker-annotations
+- [ ] `dev.brewkits:kmpworkmanager` (`:kmpworker` — core scheduling)
+- [ ] `dev.brewkits:kmpworkmanager-http` (`:kmpworker-http` — built-in HTTP workers)
+- [ ] `dev.brewkits:kmpworker-ksp` / `kmpworker-annotations` (code generation)
+- [ ] `dev.brewkits:kmpworker-testing` (test utilities)
 - [ ] New module
 
 ## Benefits

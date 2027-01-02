@@ -39,11 +39,15 @@ live in `kmpworkmanager-http`.
   import dev.brewkits.kmpworkmanager.workers.CompositeWorkerFactory  // core
 
   val factory = CompositeWorkerFactory(
-      MyWorkerFactory(),       // your workers
+      MyWorkerFactory(),       // your common WorkerFactory
       HttpWorkerRegistry,      // Http*/ParallelHttp* workers
       BuiltinWorkerRegistry,   // FileCompressionWorker
   )
   ```
+
+  `KmpWorkManager.initialize()` takes an `AndroidWorkerFactory` or an `IosWorkerFactory`, so call this factory from
+  yours and wrap the worker it returns, as shown in the
+  [Built-in Workers Guide](BUILTIN_WORKERS_GUIDE.md#quick-start).
 
   Worker **class names and config packages are unchanged**, so existing `workerClassName`
   task IDs and persisted JSON keep working — only the dependency + registry wiring changes.
@@ -51,9 +55,22 @@ live in `kmpworkmanager-http`.
 If you use the KSP-generated `WorkerFactory`:
 
 ```kotlin
+plugins {
+    id("com.google.devtools.ksp") // the version for your Kotlin version
+}
+
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation("dev.brewkits:kmpworker-annotations:3.0.0")
+        }
+    }
+}
+
 dependencies {
-    ksp("dev.brewkits:kmpworker-ksp:3.0.0")
-    commonMain.implementation("dev.brewkits:kmpworker-annotations:3.0.0")
+    add("kspAndroid", "dev.brewkits:kmpworker-ksp:3.0.0")
+    add("kspIosArm64", "dev.brewkits:kmpworker-ksp:3.0.0")
+    add("kspIosSimulatorArm64", "dev.brewkits:kmpworker-ksp:3.0.0")
 }
 ```
 

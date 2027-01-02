@@ -7,6 +7,36 @@ Status legend: ✅ done · 🚧 in progress · ⏳ planned · 💭 idea / unsche
 
 ---
 
+## v3.6.0 — append to a chain — 🚧 in progress
+
+Not released yet. Details can still change.
+
+- 🚧 **`ExistingPolicy.APPEND`** — adds steps to the end of the chain with the same id, on Android and iOS, also while
+  it runs. Made for queues such as an outbox:
+
+  ```kotlin
+  scheduler.beginWith(TaskRequest("UploadWorker", inputJson = item))
+      .withId("outbox", ExistingPolicy.APPEND)
+      .enqueue()
+  ```
+
+  - If there is no such chain, or it is over, a new one starts.
+  - A chain that fails takes the steps that still wait with it, appended ones included.
+  - For chains only: `enqueue()` will return `REJECTED_OS_POLICY`.
+- 🚧 **iOS: a retry budget for each step of a chain**, as on Android. Today, `maxRetries` is one budget for the whole
+  chain, so a chain with several steps will be able to try more often in total.
+
+**For existing code:** a `when` over `ExistingPolicy` that names every entry will need a branch for `APPEND`.
+
+---
+
+## v3.5.3 — iOS background transfers — ✅ released 2027-01-02
+
+`isDiscretionary` takes effect, and URLs are logged without their query string. See the
+[release notes](./release-notes/v3.5.3-RELEASE-NOTES.md).
+
+---
+
 ## v3.5.2 — reliability — ✅ released 2026-12-25
 
 A review of the whole library, and fixes for what it found. The
@@ -70,7 +100,7 @@ Four features native WorkManager users expect, implemented on **both** platforms
 
 - ✅ **Task tags + group cancellation** — `TaskRequest.tags`, `enqueue(tags = …)`,
   `cancelByTag()`, `cancelByWorkerClass()`. Covers standalone tasks and chain steps.
-  Not available for `TaskTrigger.Exact` on Android (AlarmManager is not tag-indexed).
+  On Android, exact alarms are covered since 3.5.2.
 - ✅ **Per-task deadlines** — `TaskRequest.deadlineMs` / `enqueue(deadlineMs = …)`.
   A task past its deadline is skipped, not run, and never retried. Gives
   `TaskTrigger.Windowed.latest` real enforcement on iOS for the first time.
@@ -214,7 +244,7 @@ just unwired. Landed in the "Ultra 1+2+3" pass:
   (`TaskPriority.kt:16-17`) claimed `CRITICAL`/`HIGH` map to `setExpedited()`, but
   `androidMain/NativeTaskScheduler.kt` called `setExpedited()` unconditionally (subject only to
   delay/heavy/charging/unmetered checks), never reading `task.priority`. Fixed — narrows which
-  tasks get expedited by default; see CHANGELOG's `[Unreleased] Changed` entry for the behavior
+  tasks get expedited by default; see "Changed" under 3.4.0 in the CHANGELOG for the behavior
   change this is for existing callers.
 - ✅ **`docs/constraints-triggers.md` referenced a pre-refactor `Constraints` shape** —
   `networkType`, `requiresBatteryNotLow`, `requiresStorageNotLow`, `requiresDeviceIdle`,
@@ -686,7 +716,7 @@ declaration goes in the same release.
   `TaskEventManager.initialize(store)` as a resolution side effect, and Android's
   `ExecutionHistoryStore` is deliberately `createdAtStart = true`. Getting this wrong
   silently shifts `TaskEventManager` init timing. The iOS path must also preserve the
-  `migrationComplete` ordering documented in `CLAUDE.md`.
+  `migrationComplete` ordering: `enqueueChain` waits for it.
 - ✅ Added a Koin-free `KmpWorkManager.initialize(workerFactory, config, iosTaskIds)` on
   iOS, mirroring the Android entry point.
 - ✅ Deleted `kmpWorkerModule()` / `kmpWorkerCoreModule()` and the `KoinModule*.kt` files.
@@ -743,9 +773,8 @@ reached Maven Central yet when the bug was found.
 - ✅ **KSP: colliding `@Worker` name/alias silently overwrote one worker in the generated
   factory** — no compile error, no warning. `WorkerProcessor` now `logger.error()`s.
   `WorkerProcessorDuplicateKeyTest` calls the validation directly, since
-  `WorkerProcessorTest`'s entire 21-test compile-testing harness is `@Ignore`d
-  (kctfork 0.6.0 never invokes the processor for in-memory sources — none of those tests
-  run in CI today).
+  `WorkerProcessorTest`'s entire 21-test compile-testing harness was `@Ignore`d at the time
+  (kctfork 0.6.0 never invoked the processor for in-memory sources). Those tests run since 3.5.0.
 - ✅ **iOS: task/chain ids used unsanitized as filenames** at 13 `IosFileStorage` call
   sites — `safeAppend` guards only NPE, not traversal. Fixed via
   `String.encodeAsPathComponent()`, deliberately narrow (only `/`, bare `.`/`..`, and `%`
@@ -797,7 +826,7 @@ bulk photo upload — that must complete even after the user backgrounds the app
   `requiresGpu: Boolean`, `submissionStrategy` (fail / queue).
 - `BGTaskScheduler` handler registration mirrors the existing `IosBackgroundDownloadWorker`
   pattern but uses the new request type.
-- Progress relay: `task.progress` (NSProgress) ← `WorkerProgress.percentage` via
+- Progress relay: `task.progress` (NSProgress) ← `WorkerProgress.progress` via
   `IosLiveActivityBridge` so Dynamic Island updates flow automatically.
 - Expiration handler: saves `ChainProgress` snapshot and calls `task.setTaskCompletedWithSuccess(false)`.
 - **Not supported on iOS Simulator** — physical device required (same constraint as
@@ -812,8 +841,8 @@ bulk photo upload — that must complete even after the user backgrounds the app
    Kotlin/Native without crashing on iOS < 26.
 
 ### 1. ChainExecutor → explicit state machine
-- 💭 The current `ChainExecutor` (2,034 lines at 3.5.0) hides its lifecycle inside
-  imperative coroutine code; recovery from process death depends on subtle
+- 💭 `ChainExecutor` and `ChainRun` (2,034 lines in one file at 3.5.0, about 1,400 in two since 3.5.2)
+  hide the lifecycle inside imperative coroutine code; recovery from process death depends on subtle
   ordering of progress writes vs. step execution. A typed state machine
   (`enum ChainState { PENDING, EXECUTING_STEP(idx), AWAITING_RETRY(idx, until), … }`)
   with a transition log unlocks:

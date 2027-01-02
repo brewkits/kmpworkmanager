@@ -34,7 +34,7 @@ a user's device, set `KmpWorkManagerConfig.customLogger`.
 | `Running` | It is running. On iOS this is an estimate | If it never ends, look for `timed out` |
 | `Succeeded` | It ran | The problem is in the worker or in what you expected from it |
 | `Failed` | It ran and will not be retried | `errorMessage` in the history |
-| `Cancelled` | Something cancelled it, or it was skipped because its deadline had passed | Look for `cancel`, `cancelByTag`, `cancelAll`, `ExistingPolicy.REPLACE`, or `SKIPPED` in the history and log |
+| `Cancelled` | Something cancelled it, or it was skipped because its deadline had passed. iOS usually reports `Unknown` for both | Look for `cancel`, `cancelByTag`, `cancelAll`, `ExistingPolicy.REPLACE`, or `SKIPPED` in the history and log |
 
 ## 3. It is waiting. For what?
 
@@ -106,7 +106,8 @@ since the cause may be temporary, up to `maxRetries`. Without `maxRetries` that 
 |---|---|
 | It finished long ago and its history was pruned | — |
 | It was enqueued under another id, or the app's data was cleared | — |
-| iOS, up to 3.5.0: it waited more than 7 days | `No metadata found for task` or `No metadata found for dynamic task`. Clean-up deleted data of tasks still scheduled. Fixed in 3.5.2; tasks already affected must be enqueued again |
+| iOS: it was cancelled, or its deadline had passed. Neither leaves a record | For the deadline: `too late and will not run` |
+| iOS, up to 3.5.0: it waited more than 7 days | In the log of those versions: `No metadata found for task` or `No metadata found for dynamic task`. Clean-up deleted data of tasks still scheduled. Fixed in 3.5.2; tasks already affected must be enqueued again |
 
 ## It starts and fails at once
 
@@ -115,7 +116,7 @@ since the cause may be temporary, up to `maxRetries`. Without `maxRetries` that 
 | Android `Worker not found`, iOS `Could not create worker` | The factory does not know the name: the class was renamed or obfuscated. Set `@Worker(name = …)`, and `aliases` for old names |
 | Android `Overflow input file missing` | Up to 3.5.0, large input was kept in `cacheDir`, which the system may clear when storage is low, and the library deleted it after 24 hours. Since 3.5.2 it is in `noBackupFilesDir`, so this points to work that was scheduled earlier |
 | iOS `this transfer was started with TLS pinning` | Pins were not configured before `handleBackgroundEvents` |
-| iOS `exhausted retry budget`, Android `retry cap reached` | It failed as often as allowed. iOS allows 5 runs unless `maxRetries` says otherwise |
+| iOS `is given up after … attempt(s)` or, for a chain, `given up:`; Android `retry cap reached` | It failed as often as allowed. Without `maxRetries`, iOS allows a task 5 runs and a chain 3 failed runs |
 
 ## Alerts worth having
 

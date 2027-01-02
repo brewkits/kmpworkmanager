@@ -1,0 +1,51 @@
+name: PR Gates
+
+# Lightweight Ubuntu-only PR gate workflow.
+# Keeps macOS runners OFF pull requests to protect the organization's Actions minute budget.
+on:
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: pr-gates-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  source-gates:
+    name: 7-Gate source scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Gate self-test (negative fixtures)
+        run: python3 scripts/gates.py --self-test
+      - name: Run 7 source gates
+        run: python3 scripts/gates.py
+
+  static-and-ksp:
+    name: Detekt, API compatibility & KSP tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v6
+      - run: chmod +x gradlew
+      - name: detekt, apiCheck & KSP tests
+        run: >-
+          ./gradlew
+          :kmpworker:detekt :kmpworker-http:detekt
+          :kmpworker-ksp:detekt :kmpworker-annotations:detekt
+          :kmpworker-testing:detekt
+          apiCheck
+          :kmpworker-ksp:test

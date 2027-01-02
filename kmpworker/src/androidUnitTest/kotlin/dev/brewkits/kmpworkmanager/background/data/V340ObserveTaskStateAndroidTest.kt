@@ -19,7 +19,7 @@ import kotlin.test.*
  * plumbing test rather than a deep integration one: WorkManager's own test suite already
  * covers `WorkInfo` state transitions exhaustively.
  *
- * Naming convention: `VXYZ...Test` per CLAUDE.md — 3.4.0's.
+ * Naming convention: `VXYZ...Test` per CONTRIBUTING.md — 3.4.0's.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])

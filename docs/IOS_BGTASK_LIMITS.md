@@ -1,215 +1,106 @@
-# iOS Background Task — Hard Limits
+# iOS Background Tasks: Hard Limits
 
-> **TL;DR.** iOS `BGTaskScheduler` is **opportunistic**, **time-bounded**, and
-> **headless**. No library — including this one — can break these limits. They
-> are enforced by `kernel_task` and `dasd` (Duet Activity Scheduler Daemon),
-> not by Swift code. Plan your feature around them or it will fail in
-> production.
+> **TL;DR.** iOS decides **if and when** a background task runs, gives it **little time**, and starts your app **without
+> UI**. No library, including this one, can change that. Plan your feature around these limits.
 
-This doc captures the four hard limits we keep seeing teams hit. Each section
-states the limit, what it actually feels like in production, and how to design
-around it.
+Each section states a limit, how to design around it, and what the library does.
 
 ---
 
 ## 1. Scheduling is opportunistic ("the BGTask black box")
 
-### What's actually happening
+`earliestBeginDate` is the earliest moment, not an appointment. iOS chooses the time itself, and the task may run hours
+later or not at all. Apple does not publish the rules. What is known to matter:
 
-When you call `BGTaskScheduler.submit(BGAppRefreshTaskRequest)`, iOS does **not**
-schedule a wakeup at `earliestBeginDate`. It enqueues a *hint* — the actual
-decision of whether to wake the app is made by **`dasd`** (Duet Activity
-Scheduler Daemon), an on-device system service whose inputs are:
-
-- App usage patterns (Siri prediction model) — how often the user opens this app
-  at this hour of day, on this Wi-Fi network, with the phone in this orientation.
-- Battery level + charging state. Below ~20 % battery, BGTask requests are
-  silently dropped.
-- Low Power Mode — drops **all** BGTask requests, no fallback.
-- Thermal state — `ProcessInfo.processInfo.thermalState >= .serious` drops
-  BGTasks.
-- Whether there is a network, for `BGProcessingTaskRequest.requiresNetworkConnectivity`.
-- Whether the user has Background App Refresh enabled (Settings → General →
-  Background App Refresh) — globally and per-app.
-
-`earliestBeginDate` is a **hint**, not a guarantee. Apple documents this as
-"the system runs tasks at times that minimise the impact on the user", which in
-practice means **the task may never run**.
-
-### What this feels like in production
-
-- Apps that prompt the user once a week run reliably.
-- Apps that prompt the user every 2-3 days run "usually".
-- Apps the user installed and forgot about — task is **never** scheduled.
-  The lower the engagement, the lower `dasd`'s priority weight.
-- Power-user phones with 200+ apps installed: `dasd` rotates BGTask slots
-  across all eligible apps. You compete with every other backgrounded app
-  for a fixed daily budget.
+- How the user uses the app. Apps that are rarely opened get fewer runs.
+- Battery, charging and Low Power Mode, which pauses Background App Refresh.
+- Whether the user has turned off Background App Refresh, for all apps or for yours.
+- For a `BGProcessingTaskRequest`, whether it requires a network or external power.
+- Whether the user force-quit the app. iOS then does not start it in the background until it is opened again.
 
 ### Do NOT use BGTask for
 
-- 🚫 **Alarms / reminders** — `BGAppRefreshTaskRequest` will not fire on time,
-  ever. Use `UNUserNotificationCenter.add(_:)` with a `UNTimeIntervalTrigger`
-  or `UNCalendarNotificationTrigger`.
-- 🚫 **Real-time sync** ("messages should arrive within 10 seconds") — use
-  silent pushes (`content-available: 1`) with `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)`,
-  not BGTask.
-- 🚫 **Anything the user expects to "just happen" by a specific time** — the
-  contract iOS gives you is "maybe, eventually, when convenient for the OS".
+- 🚫 **Alarms and reminders.** Use a local notification with `UNUserNotificationCenter`.
+- 🚫 **Real-time sync**, such as chat messages. Use push notifications. Silent ones
+  (`content-available: 1`) are not guaranteed to arrive either.
+- 🚫 **Anything the user expects at a certain time.**
 
 ### DO use BGTask for
 
-- ✅ Camera-roll backup that the user is OK happening "overnight or whenever"
-  the phone is charging on Wi-Fi.
-- ✅ Pre-fetching content (article cache, image thumbnails) for the next time
-  the user opens the app.
-- ✅ Cleanup tasks (log rotation, expired-cache eviction) that have no SLA.
-- ✅ Best-effort upload of analytics / telemetry batches.
+- ✅ Backup that may happen "overnight or whenever".
+- ✅ Fetching content for the next time the user opens the app.
+- ✅ Clean-up of caches and logs.
+- ✅ Sending telemetry in batches.
 
-### Library guarantees
+### What the library does
 
-`KmpWorkManager` on iOS:
-
-- ✅ Persists scheduled tasks to disk so they survive process death and reboot.
-- ✅ Re-submits the BGTask request after the task completes, after a reboot,
-  and after the first cold-launch following app install.
-- ❌ Cannot make iOS wake the app on a deterministic schedule. **Nothing can.**
+- ✅ Keeps scheduled tasks on disk, so that they survive the end of the app and a reboot.
+- ✅ Asks iOS again after a run if work is left. At the next launch, it asks again for tasks that iOS no longer knows.
+- ❌ It cannot make iOS wake the app at a certain time.
 
 ---
 
 ## 2. Time budget exhaustion (`0x8badf00d` SIGKILL)
 
-### What's actually happening
+| Kind of wake | Time |
+|---|---|
+| `BGAppRefreshTask` | About 30 seconds |
+| `BGProcessingTask` | Usually some minutes. iOS can end it at any moment |
+| Silent push | About 30 seconds |
 
-Each BGTask wake gives the app a wall-clock execution window:
-
-| Task type | Budget | Notes |
-|---|---|---|
-| `BGAppRefreshTask` | ~30 seconds | Hard ceiling, no extension API |
-| `BGProcessingTask` | Several minutes (typically 1–10 min) | iOS adjusts dynamically based on battery + thermal state |
-| Silent push (`content-available`) | ~30 seconds | Same as App Refresh |
-
-When the budget runs out:
-
-1. iOS calls your `task.expirationHandler` (if set). You have **a few hundred
-   milliseconds** to clean up.
-2. If the expiration handler doesn't return in time, the OS sends `SIGKILL`
-   with exception code `0x8badf00d` ("ate bad food"). Your process is gone —
-   `finally` blocks may or may not run, file writes in progress are corrupted.
-3. iOS records the kill against your app's reliability score, which reduces
-   `dasd`'s willingness to wake you next time. **Repeated 0x8badf00d kills
-   shadowban your app from background execution.**
-
-### What this feels like in production
-
-- A video transcoding task that takes 45 s on the latest iPhone Pro runs
-  cleanly. The same task on an iPhone XR with a hot battery gets killed at 20 s
-  → file partial, never finalised.
-- An upload chain with 50 photos averaging 800 ms each = 40 s. Works on Wi-Fi;
-  fails on cellular (slower per-photo) because 50 × 1.2 s = 60 s exceeds the
-  `BGAppRefreshTask` ceiling.
+When the time is over, iOS calls the task's `expirationHandler`. If the app does not complete the task soon after that,
+iOS kills it. The crash log then shows `0x8badf00d`. A file that was being written may be incomplete.
 
 ### Design rules
 
-1. **Keep each step of a chain short, 5 seconds or so.** The library stops it after 20.
-   Long-running work should be split into many granular steps; the
-   `ChainExecutor` checkpoints after every step, so a kill mid-chain resumes
-   from the last completed step.
-2. **Never `runBlocking`** on a coroutine that calls network I/O. Always
-   `withTimeout(5_000)` around individual operations.
-3. **Use `BGProcessingTaskRequest` (not `BGAppRefreshTaskRequest`)** for any
-   workload over 10 s. The processing-task budget is much larger and the
-   API accepts `requiresExternalPower = true` to prefer charging time.
-4. **Let `IosBackgroundTaskHandler` handle the BGTask.** It sets the `expirationHandler`. If you write a
-   handler of your own, set it yourself: without it the OS gives you a hard SIGKILL with no cleanup.
+1. **Keep each step of a chain short,** 5 seconds or so. The library stops a task of a chain after 120 seconds, but iOS
+   can end the run long before that. A chain continues after the last finished step, so many short steps lose less than
+   a few long ones.
+2. **Suspend, never block.** Do not use `runBlocking` in a worker, and give network calls a timeout.
+3. **Set `isHeavyTask = true` for a task with its own identifier that needs more than some seconds.** It then gets a
+   `BGProcessingTaskRequest`. Chains and dynamic tasks always do.
+4. **Use `IosBackgroundTaskHandler` for the BGTask.** It sets the `expirationHandler` and completes the task. If you
+   write your own handler, do both yourself.
 
-### Library guarantees
+### What the library does
 
-`KmpWorkManager` on iOS:
-
-- ✅ Checkpoints `ChainProgress` after every step. Re-launch resumes from the
-  last completed step, not from scratch.
-- ✅ Wires `task.expirationHandler` to cancel the chain coroutine + flush
-  progress to disk (best-effort within the ~hundreds-of-ms window).
-- ✅ Limits each task to 20 s in a chain and 25 s otherwise.
-- ❌ Cannot stop a step that blocks its thread instead of suspending.
+- ✅ Saves the progress of a chain after every step.
+- ✅ On expiration, stops the work and completes the task when the work has ended, or after 3 seconds at the latest.
+- ✅ Limits a task to 25 seconds, or 120 seconds in a chain. A run of chains uses at most 85 % of its 5 minutes, and less
+  in Low Power Mode.
+- ❌ It cannot stop a worker that blocks its thread instead of suspending.
 
 ### Diagnosing `0x8badf00d`
 
-Xcode → Window → Devices → View Device Logs → filter `<process>: <0x8badf00d>`.
-Each entry includes the stack at kill time. Common patterns:
+Open the crash log in Xcode's Organizer or under Devices and Simulators, and look at the stack of the main thread and of
+your worker:
 
-- Stack in `CFNetwork` → upload hung past the budget; add per-request timeout.
-- Stack in `dispatch_semaphore_wait` → coroutine blocked on a `runBlocking`;
-  refactor to suspend.
-- Stack in your `expirationHandler` → handler itself is too slow; pre-build
-  the cleanup work, don't allocate inside the handler.
+- Network code: a request without a timeout.
+- `dispatch_semaphore_wait` or `runBlocking`: a blocked thread. Suspend instead.
+- Your own `expirationHandler`: it does too much.
 
 ---
 
 ## 3. Headless DI cold-start
 
-### What's actually happening
-
-When iOS wakes your app for a BGTask:
-
-1. Process starts with `UIApplication.shared.applicationState == .background`.
-2. `AppDelegate.application(_:didFinishLaunchingWithOptions:)` runs **with
-   `launchOptions[.bluetoothCentrals] == nil`** — the OS doesn't tell you the
-   wake reason. You may not even know you're in a BGTask context until later.
-3. **No UI is created.** `UIWindow`, `UIScene`, view controllers — none of
-   it. The app is "headless".
-4. iOS expects `didFinishLaunching` to return quickly (~10 s). After that
-   point, BGTask budget starts ticking against you.
-5. If your DI graph (Koin module loading, Realm/SQLite init, Firebase config
-   fetch) takes 8 s to initialise, you only have ~30 - 8 = 22 s of actual
-   work budget left for the `BGAppRefreshTask`.
-
-### What this feels like in production
-
-- Production app with 40 Koin modules, all eager — cold-start to first useful
-  work = 6.5 s on iPhone 11. On a `BGAppRefreshTask` that's already 22 % of
-  your budget gone before the worker even starts.
-- Firebase Remote Config blocking init for 4 s on cellular — task budget
-  drains before any I/O happens.
-- A `RealmConfiguration.defaultConfiguration` that triggers a migration —
-  multi-second pause before the first DB query.
+For a background task, iOS may have to start your app first. `didFinishLaunchingWithOptions` runs as usual, but there is
+no visible UI. Everything you do there delays the work, and it is easy to spend seconds on setup that only the UI needs.
 
 ### Design rules
 
-1. **Lazy-init everything not needed for BGTask.** UI theme manager,
-   analytics SDK, third-party crash reporter — these have no business
-   loading during a `BGAppRefreshTask`. Initialise them in
-   `applicationDidBecomeActive` instead of `didFinishLaunching`.
-2. **Detect BGTask context early.** A typical pattern:
+1. **Register the BGTask handlers before `didFinishLaunchingWithOptions` returns.** Apple requires this.
+2. **Create the rest only when it is needed**: analytics, themes, database migrations. Work for the UI belongs in
+   `applicationDidBecomeActive` or the scene.
+3. **No network calls during setup.**
+4. **Measure the launch on a real, old device,** for example with `os_signpost`. The simulator is much faster.
 
-   ```swift
-   func application(
-       _ application: UIApplication,
-       didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
-   ) -> Bool {
-       let isHeadless = application.applicationState == .background
-       AppContainer.bootstrap(headless: isHeadless)  // skip UI / analytics deps
-       BGTaskScheduler.shared.register(forTaskWithIdentifier: "com.app.refresh", using: nil) { task in
-           Task { await handleRefresh(task) }
-       }
-       return true
-   }
-   ```
-3. **Measure cold-start.** Add a `os_signpost` around your DI bootstrap and
-   audit it on a real device, not the simulator. Simulator cold-start is
-   ~5× faster than a 4-year-old iPhone in Low Power Mode.
-4. **Never trigger network I/O during DI init.** Firebase Remote Config,
-   feature-flag fetches, etc. should be background tasks of their own, not
-   blocking dependencies of the DI graph.
+`application.applicationState == .background` tells you at launch that there is no UI yet.
 
-### Library guarantees
-
-`KmpWorkManager` on iOS:
+### What the library does
 
 - ✅ Has no DI framework, and creates its parts when they are first used.
 - ✅ `KmpWorkManager.initialize()` can be called more than once; later calls are ignored.
-- ❌ Cannot speed up your host app's DI graph. Audit your own bootstrap path.
+- ❌ It cannot make the setup of your own app faster.
 
 ---
 
@@ -273,9 +164,9 @@ fired by now to your code, see [Exact Alarms on iOS](iOS-EXACT-ALARM-GUIDE.md#ru
 
 Dynamic task IDs (not declared in `Info.plist`) are queued internally and
 woken via the single static `kmp_master_dispatcher_task` identifier. That
-dispatcher is **always** submitted as a `BGProcessingTaskRequest` —
-`requiresNetworkConnectivity` is now derived from the pending queue (`true`
-only when *every* pending task requires network; see the fix below), but the
+dispatcher is **always** submitted as a `BGProcessingTaskRequest`. Whether it
+requires a network or external power is derived from the pending queue (`true`
+only when *every* pending task requires it), but the
 request *type* itself never becomes the cheaper, more favorably-scheduled
 `BGAppRefreshTaskRequest`, even when every pending task is light. That's
 deliberate: `BGAppRefreshTask`'s hard ~30s ceiling (no extension API) leaves
@@ -402,8 +293,8 @@ tested without the OS in the loop.
 | Limit | Hard ceiling | Library can mitigate? | Workaround |
 |---|---|---|---|
 | Opportunistic scheduling | OS decides, not us | No | Don't use BGTask for alarms / realtime; use `UNUserNotification` / silent push |
-| Time budget | ~30 s App Refresh, few min Processing | Partial (checkpointing, expirationHandler) | Granular steps ≤ 5 s; prefer `BGProcessingTaskRequest` |
-| Headless DI cold-start | ~10 s before budget starts ticking | No | Lazy-init non-BGTask deps; measure cold-start on real devices |
+| Time budget | About 30 s App Refresh, some minutes Processing | Partial (saved steps, `expirationHandler`) | Short steps; `isHeavyTask` for a longer task with its own identifier |
+| Headless DI cold-start | Setup uses up the time for the work | No | Create what only the UI needs later; measure on real devices |
 | Exact alarms need user action | iOS has no "wake at time T and run code" primitive | Partial (catch-up on app open) | Use `UNUserNotification` for user-visible alarms; server-side scheduler for SLA-critical timing |
 | Master dispatcher never becomes `BGAppRefreshTask` | Always `BGProcessingTaskRequest` — 25s per-task timeout leaves no margin under App Refresh's 30s ceiling | No (not safe with current batch executor; network flag alone is fixed) | Use a dedicated static `Info.plist` ID for light tasks |
 | No `BGTaskScheduler` on the Simulator | `submitTaskRequest` returns `BGTaskSchedulerErrorCodeUnavailable` (error 1) | Partial (falls back to `delay()`, logs a WARN) | Verify background execution on hardware; the simulator covers only the code either side of the scheduler |

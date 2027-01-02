@@ -2,6 +2,7 @@ package dev.brewkits.kmpworkmanager.sample
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -89,8 +90,49 @@ fun App(
         }
     }
 
-    MaterialTheme {
+    val systemDark = isSystemInDarkTheme()
+    var darkThemeOverride by remember { mutableStateOf<Boolean?>(null) }
+    val isDark = darkThemeOverride ?: systemDark
+
+    BrewKitsSampleTheme(darkTheme = isDark) {
         Scaffold(
+            topBar = {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 2.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = "KMP WorkManager",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "v3.5.3 · Unified Android & iOS Engine",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { darkThemeOverride = !isDark },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (isDark) "Light" else "Dark",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+            },
             snackbarHost = {
                 SnackbarHost(hostState = snackbarHostState) { data ->
                     Snackbar(
@@ -109,8 +151,7 @@ fun App(
         ) { paddingValues ->
         Column(
             Modifier.fillMaxSize()
-                // Apply padding for system bars (e.g., status bar, navigation bar)
-                .padding(WindowInsets.systemBars.asPaddingValues())
+                .padding(paddingValues)
         ) {
             // Tab bar for navigation - Enhanced with new screens
             PrimaryScrollableTabRow(selectedTabIndex = pagerState.currentPage) {

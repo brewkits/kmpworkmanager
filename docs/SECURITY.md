@@ -43,42 +43,38 @@ What is and is not defended, with the test behind each claim: [THREAT_MODEL.md](
 
 ### 🛡️ SSRF Protection
 
-All HTTP workers (`HttpRequestWorker`, `HttpDownloadWorker`, `HttpUploadWorker`, `HttpSyncWorker`) include comprehensive SSRF protection:
+All built-in network workers (`HttpRequestWorker`, `HttpDownloadWorker`, `ParallelHttpDownloadWorker`, `HttpUploadWorker`, `ParallelHttpUploadWorker`, `HttpSyncWorker`, `IosBackgroundDownloadWorker`, `IosBackgroundUploadWorker`) check the URL before they start. The HTTP workers also check every redirect. The two iOS background workers cannot, because iOS follows redirects of background sessions itself:
 
 **Blocked Targets:**
-- **Localhost**: localhost, 127.0.0.1, ::1, 0.0.0.0
-- **Private IPv4**: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16
-- **Link-Local**: 169.254.0.0/16 (includes AWS metadata 169.254.169.254)
-- **Private IPv6**: fc00::/7 (ULA), fe80::/10 (link-local), fd00:ec2::254
-- **Local Domains**: *.localhost, *.local
-- **Invalid Schemes**: Only http:// and https:// allowed
+- **Localhost & Unspecified**: `localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0/8`, `::`, decimal/octal/hex IP encodings, multi-`@` RFC 3986 `UserInfo` tricks
+- **Private IPv4**: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`
+- **CGNAT / Carrier & Mesh NAT**: `100.64.0.0/10` (RFC 6598, Tailscale)
+- **Link-Local & Cloud IMDS**: `169.254.0.0/16` (AWS/GCP/Azure `169.254.169.254`), Alibaba Cloud `100.100.100.200`, `metadata.google.internal`
+- **Private & Mapped IPv6**: `fc00::/7` (ULA), `fe80::/10` (link-local), `fd00:ec2::254` (AWS IPv6 IMDS), IPv4-mapped/compatible IPv6 (`::ffff:a.b.c.d`)
+- **Local Domains**: `*.localhost`, `*.local`
+- **Invalid Schemes**: Only `http://` and `https://` allowed
 
 **Implementation:**
 ```kotlin
-// All HTTP workers validate URLs before making requests
+// What the workers do before a request
 if (!SecurityValidator.validateURL(url)) {
     return WorkerResult.Failure("Invalid or unsafe URL")
 }
 ```
 
-**Test Coverage:** 50+ test cases verify SSRF protection
-
 ### 🔒 Resource Limits
 
 **File Upload Protection:**
 - Maximum size: 10MB
-- Clear error messages on oversized files
-- Prevents OOM crashes
+- The file is streamed, not loaded into memory
 
 **Request/Response Limits:**
 - Request body: 10MB maximum
-- Response body: 50MB maximum
+- Downloads and token responses: 50MB maximum. The transfer stops at the limit
 - Fixed, see the constants in `SecurityValidator`
 
 **HTTP Client Management:**
-- Automatic cleanup in finally blocks
-- Prevents resource leaks
-- Proper connection pooling
+- All HTTP workers share one client and its connections
 
 ### 🔐 Data Protection
 
@@ -92,9 +88,12 @@ SecurityValidator.sanitizedURL("https://api.com?key=secret")
 SecurityValidator.truncateForLogging(longString, maxLength = 200)
 ```
 
+All workers log URLs this way. Up to 3.5.2, the iOS background workers logged the whole URL at `INFO`: for presigned URLs
+with those versions, set `logLevel` to `WARN`.
+
 **File Path Validation:**
 ```kotlin
-// Prevents path traversal attacks
+// Refuses "..", also encoded, and system directories such as /etc
 SecurityValidator.validateFilePath("/safe/path") // ✅ true
 SecurityValidator.validateFilePath("../etc/passwd") // ❌ false
 ```
@@ -134,8 +133,7 @@ val userProvidedUrl = getUserInput() // ⚠️ DANGEROUS
 **DO:**
 ```kotlin
 // Validate file paths
-val sanitizedPath = userPath.replace("..", "")
-if (SecurityValidator.validateFilePath(sanitizedPath)) {
+if (SecurityValidator.validateFilePath(userPath)) {
     // Proceed with file operation
 }
 ```
@@ -150,18 +148,19 @@ val file = File(userProvidedPath) // ⚠️ Path traversal risk
 
 **DO:**
 ```kotlin
-// Use encrypted storage for sensitive data
-val encryptedData = encrypt(sensitiveInfo)
+// Task input is stored in plain text. Keep the secret in the Keychain or Keystore and pass a reference
 scheduler.enqueue(
+    id = "secure-upload",
+    trigger = TaskTrigger.OneTime(),
     workerClassName = "SecureUploadWorker",
-    inputJson = """{"data":"$encryptedData"}"""
+    inputJson = """{"credentialId":"$credentialId"}"""
 )
 ```
 
 **DON'T:**
 ```kotlin
-// Don't pass sensitive data in logs or inputJson without encryption
-Logger.d("Password: $password") // ⚠️ NEVER DO THIS
+// Don't write sensitive data to logs or inputJson
+Logger.d("Login", "Password: $password") // ⚠️ NEVER DO THIS
 ```
 
 #### 4. Network Security
@@ -185,11 +184,13 @@ url = "http://api.com/login" // ⚠️ Unencrypted
 
 **DO:**
 ```bash
-# Regularly audit dependencies
-./gradlew dependencyCheckAnalyze
+# Inspect resolved dependency trees and rely on GitHub Dependency Submission + CodeQL
+./gradlew :kmpworker:dependencies :kmpworker-http:dependencies
+```
 
-# Keep KMP WorkManager updated
-implementation("dev.brewkits:kmpworkmanager:3.5.2") // ✅ Latest
+```kotlin
+// Keep KMP WorkManager updated
+implementation("dev.brewkits:kmpworkmanager:3.5.3") // ✅ Latest
 ```
 
 **DON'T:**
@@ -246,13 +247,13 @@ if (SecurityValidator.validateFilePath(safeName)) {
 **Vulnerability:**
 ```kotlin
 // Logging sensitive data
-Logger.i("User password: $password") // ⚠️ Leaked in logs
+Logger.i("Login", "User password: $password") // ⚠️ Leaked in logs
 ```
 
 **Fix:**
 ```kotlin
 // Never log sensitive data
-Logger.i("User authenticated successfully") // ✅ Safe
+Logger.i("Login", "User authenticated successfully") // ✅ Safe
 ```
 
 ### 4. Insecure Deserialization
@@ -344,7 +345,7 @@ Before deploying to production:
 
 ### Dependencies
 - [ ] All dependencies up to date
-- [ ] Security audit completed (`dependencyCheckAnalyze`)
+- [ ] Dependency graph reviewed (`./gradlew dependencies` + GitHub Dependency Graph / Dependabot alerts)
 - [ ] No known vulnerabilities in dependency tree
 
 ### Testing
@@ -433,6 +434,9 @@ interceptor ever sees it.
 
 ## Changelog
 
+### v3.5.3 (January 2027)
+- ✅ The iOS background transfer workers no longer log query strings or `user:password@`
+
 ### v3.5.2 (December 2026)
 - ✅ Custom headers are no longer sent to another origin after a redirect
 - ✅ Size limits stop a transfer while it runs
@@ -459,5 +463,5 @@ interceptor ever sees it.
 ---
 
 **Last Updated:** December 2026
-**Version:** 3.5.2
+**Version:** 3.5.3
 **Maintainer:** Nguyễn Tuấn Việt — report vulnerabilities via [GitHub Security Advisories](https://github.com/brewkits/kmpworkmanager/security/advisories/new), not email.

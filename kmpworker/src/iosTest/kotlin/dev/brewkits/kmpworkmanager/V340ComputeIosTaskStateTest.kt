@@ -15,7 +15,7 @@ import kotlin.test.*
  * this exercises the precedence logic in isolation, without a real `BGTaskScheduler` or
  * `ChainJobRegistry`.
  *
- * Naming convention: `VXYZ...Test` per CLAUDE.md — 3.4.0's.
+ * Naming convention: `VXYZ...Test` per CONTRIBUTING.md — 3.4.0's.
  */
 class V340ComputeIosTaskStateTest {
 
