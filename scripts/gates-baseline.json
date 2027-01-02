@@ -1,0 +1,13 @@
+{
+  "GlobalScope": {},
+  "Thread.sleep": {},
+  "dispatch_semaphore_wait": {
+    "kmpworker/src/iosMain/kotlin/dev/brewkits/kmpworkmanager/background/data/IosFileCoordinator.kt": 2
+  },
+  "runBlocking": {
+    "kmpworker/src/iosMain/kotlin/dev/brewkits/kmpworkmanager/background/data/IosFileStorage.kt": 1,
+    "kmpworker/src/iosMain/kotlin/dev/brewkits/kmpworkmanager/background/data/storage/ChainProgressStore.kt": 3,
+    "kmpworker/src/iosMain/kotlin/dev/brewkits/kmpworkmanager/background/data/storage/StorageFileIo.kt": 2,
+    "kmpworker/src/iosMain/kotlin/dev/brewkits/kmpworkmanager/workers/builtins/IosBackgroundUrlSessionManager.kt": 1
+  }
+}

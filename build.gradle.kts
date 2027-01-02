@@ -9,6 +9,22 @@ plugins {
     alias(libs.plugins.kover) apply false
     alias(libs.plugins.binaryCompatibilityValidator) apply false
     alias(libs.plugins.detekt) apply false
+    alias(libs.plugins.dokka)
+}
+
+dokka {
+    moduleName.set("KMP WorkManager")
+    dokkaPublications.html {
+        outputDirectory.set(layout.buildDirectory.dir("dokka/html"))
+    }
+}
+
+dependencies {
+    dokka(project(":kmpworker"))
+    dokka(project(":kmpworker-http"))
+    dokka(project(":kmpworker-annotations"))
+    dokka(project(":kmpworker-ksp"))
+    dokka(project(":kmpworker-testing"))
 }
 
 // Shared detekt config for every module that applies the plugin (kmpworker,
@@ -54,9 +70,11 @@ subprojects {
     }
 }
 
-// Task to clean root build directory
-tasks.register<Delete>("clean") {
-    delete(rootProject.layout.buildDirectory)
+// Task to clean root build directory (registered only when base/dokka hasn't already added it)
+if ("clean" !in tasks.names) {
+    tasks.register<Delete>("clean") {
+        delete(rootProject.layout.buildDirectory)
+    }
 }
 
 // Point git at the committed .githooks/ directory so the commit-msg guard

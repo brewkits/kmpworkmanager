@@ -22,16 +22,23 @@ import dev.brewkits.kmpworkmanager.workers.builtins.ParallelHttpUploadWorker
  * - `ParallelHttpDownloadWorker`: Download one file in parallel byte ranges
  * - `ParallelHttpUploadWorker`: Upload several files at once
  *
- * **Usage (compose with core built-ins and/or your own factory):**
+ * **Usage (delegate from your platform `AndroidWorkerFactory` / `IosWorkerFactory`):**
  * ```kotlin
- * KmpWorkManager.initialize(
- *     context = this,
- *     workerFactory = CompositeWorkerFactory(
- *         MyWorkerFactory(),       // your custom workers
- *         HttpWorkerRegistry,      // Ktor HTTP workers (this artifact)
- *         BuiltinWorkerRegistry,   // non-HTTP built-ins (core)
- *     )
- * )
+ * // Android example (wrap common Worker into AndroidWorker; same pattern with IosWorker on iOS)
+ * class AppAndroidWorkerFactory(
+ *     private val generated: AndroidWorkerFactory = AndroidWorkerFactoryGenerated()
+ * ) : AndroidWorkerFactory {
+ *     override fun createWorker(workerClassName: String): AndroidWorker? {
+ *         generated.createWorker(workerClassName)?.let { return it }
+ *         val common = HttpWorkerRegistry.createWorker(workerClassName)
+ *             ?: BuiltinWorkerRegistry.createWorker(workerClassName)
+ *             ?: return null
+ *         return object : AndroidWorker {
+ *             override suspend fun doWork(input: String?, env: WorkerEnvironment) =
+ *                 common.doWork(input, env)
+ *         }
+ *     }
+ * }
  * ```
  *
  * Accepts both simple names ("HttpRequestWorker") and fully qualified names

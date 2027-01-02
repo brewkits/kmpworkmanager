@@ -1,0 +1,71 @@
+:root {
+  --vp-c-brand-1: #6d28d9;
+  --vp-c-brand-2: #7f52ff;
+  --vp-c-brand-3: #8b5cf6;
+  --vp-c-brand-soft: rgba(127, 82, 255, 0.14);
+
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(125deg, #7f52ff 0%, #a855f7 52%, #ec4899 100%);
+  --vp-home-hero-image-background-image: radial-gradient(circle, rgba(127, 82, 255, 0.28) 0%, rgba(236, 72, 153, 0.12) 55%, transparent 72%);
+  --vp-home-hero-image-filter: blur(44px);
+
+  --vp-font-family-base: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace;
+}
+
+.dark {
+  --vp-c-brand-1: #a78bfa;
+  --vp-c-brand-2: #8b5cf6;
+  --vp-c-brand-3: #7f52ff;
+  --vp-c-brand-soft: rgba(139, 92, 246, 0.18);
+
+  --vp-c-bg: #0b0e17;
+  --vp-c-bg-alt: #0f1322;
+  --vp-c-bg-elv: #13182b;
+  --vp-c-bg-soft: #111626;
+}
+
+.VPFeature {
+  border: 1px solid var(--vp-c-divider) !important;
+  border-radius: 16px !important;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+.VPFeature:hover {
+  transform: translateY(-2px);
+  border-color: rgba(127, 82, 255, 0.55) !important;
+  box-shadow: 0 12px 32px -12px rgba(127, 82, 255, 0.24);
+}
+
+.home-showcase {
+  max-width: 1152px;
+  margin: 2.5rem auto 4rem;
+  padding: 0 24px;
+}
+
+@media (min-width: 640px) {
+  .home-showcase {
+    padding: 0 48px;
+  }
+}
+
+@media (min-width: 960px) {
+  .home-showcase {
+    padding: 0 64px;
+  }
+}
+
+.kotlin-endorsement {
+  margin: 0.5rem 0 2.5rem;
+}
+
+.kotlin-endorsement img,
+.arch-figure img {
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+}
+
+.arch-figure {
+  margin: 1.25rem 0 2.5rem;
+}

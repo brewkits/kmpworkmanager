@@ -1,0 +1,25 @@
+<svg width="960" height="64" viewBox="0 0 960 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="ktGradD" x1="20" y1="16" x2="52" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E44857" />
+      <stop offset="50%" stop-color="#C711E1" />
+      <stop offset="100%" stop-color="#7F52FF" />
+    </linearGradient>
+    <linearGradient id="stripBgD" x1="0" y1="0" x2="960" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#121629" />
+      <stop offset="100%" stop-color="#0E1220" />
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="958" height="62" rx="14" fill="url(#stripBgD)" stroke="#7F52FF" stroke-opacity="0.4" stroke-width="1.2" />
+  <polygon points="24,18 46,18 24,46" fill="url(#ktGradD)" />
+  <polygon points="24,46 46,18 46,46" fill="#7F52FF" fill-opacity="0.35" />
+  <polygon points="35,32 46,46 24,46" fill="url(#ktGradD)" />
+  <text x="64" y="29" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="14" font-weight="700">
+    Featured in the Official Kotlin Multiplatform Documentation
+  </text>
+  <text x="64" y="47" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="12.5">
+    Listed by JetBrains under <tspan fill="#C4B5FD" font-weight="600">Compose Multiplatform -&gt; Background tasks</tspan> on kotlinlang.org
+  </text>
+  <rect x="772" y="18" width="166" height="28" rx="8" fill="#1B2038" stroke="#7F52FF" stroke-opacity="0.5" />
+  <text x="855" y="36" text-anchor="middle" fill="#DDD6FE" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="12" font-weight="600">Read on Kotlin Docs -&gt;</text>
+</svg>

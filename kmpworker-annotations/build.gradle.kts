@@ -7,6 +7,7 @@ plugins {
     id("com.android.library")
     alias(libs.plugins.detekt)
     alias(libs.plugins.binaryCompatibilityValidator)
+    alias(libs.plugins.dokka)
     id("maven-publish")
     id("signing")
 }
@@ -76,7 +77,7 @@ afterEvaluate {
                 pom {
                     name.set("KMP WorkManager Annotations")
                     description.set("Multiplatform @Worker annotations for KMP WorkManager KSP factory code generation.")
-                    url.set("https://github.com/brewkits/kmpworkmanager")
+                    url.set("https://kmpworkmanager.brewkits.dev")
                     licenses {
                         license {
                             name.set("The Apache License, Version 2.0")

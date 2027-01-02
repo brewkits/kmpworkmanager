@@ -6,24 +6,10 @@ This document provides a technical deep dive into the design and implementation 
 
 KMP WorkManager is built on a layered architecture that prioritizes **Clean Boundaries** and **Platform Integrity**.
 
-```mermaid
-graph TD
-    UserApp[User Application] --> CommonAPI[Common API: BackgroundTaskScheduler]
-    CommonAPI --> AndroidEngine[Android Engine: WorkManager + AlarmManager]
-    CommonAPI --> IOSEngine[iOS Engine: BGTaskScheduler + custom Executor]
-    
-    subgraph "iOS Execution Engine"
-        IOSEngine --> MasterDispatcher[Master Dispatcher]
-        MasterDispatcher --> BinaryQueue[Binary Append-Only Queue]
-        BinaryQueue --> ChainExecutor[Chain Executor]
-        BinaryQueue --> SingleExecutor[Single Task Executor]
-    end
-    
-    subgraph "Reliability Layer"
-        BinaryQueue --> Okio[Okio Streaming O:1 RAM]
-        BinaryQueue --> CRC32[CRC32 Integrity Check]
-    end
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/architecture-dark.svg" />
+  <img src="../assets/architecture-light.svg" width="960" alt="KMP WorkManager System Architecture" />
+</picture>
 
 ---
 

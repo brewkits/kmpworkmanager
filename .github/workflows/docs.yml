@@ -1,0 +1,76 @@
+name: Deploy Docs & API Reference
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'website/**'
+      - 'assets/**'
+      - 'CHANGELOG.md'
+      - 'kmpworker/src/**'
+      - 'kmpworker-http/src/**'
+      - 'kmpworker-annotations/src/**'
+      - 'kmpworker-ksp/src/**'
+      - 'kmpworker-testing/src/**'
+      - '.github/workflows/docs.yml'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-docs
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Generate Dokka V2 Multi-Module API Reference
+        run: ./gradlew dokkaGenerate --no-daemon
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build VitePress Documentation Portal (kmpworkmanager.brewkits.dev)
+        working-directory: website
+        run: |
+          npm install --no-audit --no-fund
+          npm run docs:build
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/src/.vitepress/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

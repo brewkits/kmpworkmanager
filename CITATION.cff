@@ -2,6 +2,8 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata from this file."
 type: software
 title: "KMP WorkManager"
+version: "3.5.2"
+date-released: "2026-12-27"
 abstract: "Background task scheduler for Kotlin Multiplatform (Android WorkManager & iOS BGTaskScheduler). One-off, periodic, exact & crash-resilient task chains that survive process death, with KSP codegen, zero-Ktor core & Ktor 3 HTTP workers."
 authors:
   - family-names: "Nguyen"
@@ -10,7 +12,7 @@ authors:
     affiliation: "BrewKits"
 license: Apache-2.0
 repository-code: "https://github.com/brewkits/kmpworkmanager"
-url: "https://brewkits.dev/libraries"
+url: "https://kmpworkmanager.brewkits.dev"
 keywords:
   - alarmmanager
   - android
@@ -20,3 +22,7 @@ keywords:
   - background-tasks
   - bgtaskscheduler
   - compose-multiplatform
+  - ios
+  - kotlin-multiplatform
+  - ksp
+  - workmanager

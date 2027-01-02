@@ -129,7 +129,7 @@ fun TaskBuilderScreen(scheduler: BackgroundTaskScheduler) {
                         placeholder = { Text("Enter unique task ID") }
                     )
                     Text(
-                        "iOS requires task IDs to be pre-registered in Info.plist. Use 'demo-task' or any ID from the Demo Scenarios tab. Android accepts any ID.",
+                        "Any runtime task ID works on both Android and iOS — iOS routes arbitrary IDs automatically through kmp_master_dispatcher_task.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

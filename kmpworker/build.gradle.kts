@@ -8,12 +8,17 @@ plugins {
     alias(libs.plugins.kover)
     alias(libs.plugins.binaryCompatibilityValidator)
     alias(libs.plugins.detekt)
+    alias(libs.plugins.dokka)
     id("maven-publish")
     id("signing")
 }
 
 group = "dev.brewkits"
 version = (rootProject.findProperty("VERSION_NAME") as? String) ?: System.getenv("VERSION_NAME") ?: "0.0.0-SNAPSHOT"
+
+dokka {
+    moduleName.set("kmpworkmanager")
+}
 
 // Coverage floor for the JVM/Android side (Kover cannot instrument Kotlin/Native — iOS
 // coverage is not part of this number, see docs/COVERAGE.md). Measured LINE coverage at
@@ -173,7 +178,7 @@ afterEvaluate {
             pom {
                 name.set("KMP WorkManager")
                 description.set("Background task scheduler for Kotlin Multiplatform over Android WorkManager and iOS BGTaskScheduler — one-off, periodic, exact, and crash-resilient task chains with zero Ktor dependency.")
-                url.set("https://github.com/brewkits/kmpworkmanager")
+                url.set("https://kmpworkmanager.brewkits.dev")
                 licenses {
                     license {
                         name.set("The Apache License, Version 2.0")

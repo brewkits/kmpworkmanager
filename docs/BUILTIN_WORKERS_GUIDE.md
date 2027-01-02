@@ -2,43 +2,47 @@
 
 ## Overview
 
-KMP WorkManager provides 5 production-ready built-in workers that cover common background task scenarios. These workers are implemented in pure Kotlin Multiplatform code and work identically on Android and iOS.
+KMP WorkManager ships **9 built-in workers** across two artifacts so the core scheduling engine stays 100% Ktor-free:
 
-**Purpose**: Demo/reference implementations showing how to build native workers. For production apps with complex requirements, consider implementing custom workers using platform-specific libraries.
+- **Core (`dev.brewkits:kmpworkmanager`)**: `FileCompressionWorker` (Android + iOS) and iOS-only `IosBackgroundDownloadWorker` / `IosBackgroundUploadWorker` (`URLSessionConfiguration.background`).
+- **HTTP (`dev.brewkits:kmpworkmanager-http`, Ktor 3.1.x)**: `HttpRequestWorker`, `HttpDownloadWorker`, `ParallelHttpDownloadWorker`, `HttpUploadWorker`, `ParallelHttpUploadWorker`, and `HttpSyncWorker`.
 
 ---
 
 ## Quick Start
 
-### 1. Initialize with Built-in Workers
+Because `KmpWorkManager.initialize(...)` requires a platform-typed `AndroidWorkerFactory` on Android and `IosWorkerFactory` on iOS, wire `BuiltinWorkerRegistry` (and `HttpWorkerRegistry` when using `kmpworkmanager-http`) as a fallback inside your platform factory:
+
+### 1. Android Factory Wiring (`androidMain`)
 
 ```kotlin
-// Initialize KMP WorkManager with built-in workers only
-KmpWorkManager.initialize(
-    context = this,
-    workerFactory = BuiltinWorkerRegistry
-)
-```
+import dev.brewkits.kmpworkmanager.KmpWorkManager
+import dev.brewkits.kmpworkmanager.background.domain.AndroidWorker
+import dev.brewkits.kmpworkmanager.background.domain.AndroidWorkerFactory
+import dev.brewkits.kmpworkmanager.background.domain.Worker
+import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
+import dev.brewkits.kmpworkmanager.workers.BuiltinWorkerRegistry
+import dev.brewkits.kmpworkmanager.workers.HttpWorkerRegistry // from kmpworkmanager-http
 
-### 2. Or Combine with Custom Workers
-
-```kotlin
-class MyWorkerFactory : WorkerFactory {
-    override fun createWorker(workerClassName: String): Worker? {
-        return when(workerClassName) {
-            "MyCustomWorker" -> MyCustomWorker()
-            else -> null
+class AppAndroidWorkerFactory(
+    private val custom: AndroidWorkerFactory? = null // e.g. AndroidWorkerFactoryGenerated()
+) : AndroidWorkerFactory {
+    override fun createWorker(workerClassName: String): AndroidWorker? {
+        custom?.createWorker(workerClassName)?.let { return it }
+        val builtin: Worker = HttpWorkerRegistry.createWorker(workerClassName)
+            ?: BuiltinWorkerRegistry.createWorker(workerClassName)
+            ?: return null
+        return object : AndroidWorker {
+            override suspend fun doWork(input: String?, env: WorkerEnvironment) =
+                builtin.doWork(input, env)
         }
     }
 }
 
-// Compose custom + built-in workers
+// In Application.onCreate():
 KmpWorkManager.initialize(
     context = this,
-    workerFactory = CompositeWorkerFactory(
-        MyWorkerFactory(),      // Try custom workers first
-        BuiltinWorkerRegistry   // Fall back to built-in
-    )
+    workerFactory = AppAndroidWorkerFactory()
 )
 ```
 
@@ -46,11 +50,9 @@ KmpWorkManager.initialize(
 
 ## iOS Setup
 
-For iOS apps using built-in workers, you need to configure background task identifiers:
+### 1. `Info.plist`
 
-### 1. Update Info.plist
-
-Because KMP WorkManager natively supports **Dynamic Task IDs**, you no longer need to add built-in worker IDs to `Info.plist`. Just ensure your master dispatcher and chain executor IDs are configured as outlined in the Quickstart guide:
+Because KMP WorkManager routes arbitrary runtime task IDs through its **2-ID Master Dispatcher**, you do **not** register individual built-in worker IDs in `Info.plist`:
 
 ```xml
 <key>BGTaskSchedulerPermittedIdentifiers</key>
@@ -60,39 +62,36 @@ Because KMP WorkManager natively supports **Dynamic Task IDs**, you no longer ne
 </array>
 ```
 
-### 2. Update Worker Factory (iOS Sample App)
-
-If you're using a custom `IosWorkerFactory`, integrate `BuiltinWorkerRegistry`:
+### 2. iOS Factory Wiring (`iosMain`)
 
 ```kotlin
+import dev.brewkits.kmpworkmanager.background.data.IosWorker
+import dev.brewkits.kmpworkmanager.background.data.IosWorkerFactory
+import dev.brewkits.kmpworkmanager.background.domain.Worker
+import dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
 import dev.brewkits.kmpworkmanager.workers.BuiltinWorkerRegistry
+import dev.brewkits.kmpworkmanager.workers.HttpWorkerRegistry // from kmpworkmanager-http
+import dev.brewkits.kmpworkmanager.workers.builtins.IosBackgroundDownloadWorker
+import dev.brewkits.kmpworkmanager.workers.builtins.IosBackgroundUploadWorker
 
-class IosWorkerFactory {
-    fun createWorker(workerClassName: String): IosWorker? {
-        return when (workerClassName) {
-            // Your custom workers
-            "MyCustomWorker" -> MyCustomWorker()
-
+class AppIosWorkerFactory(
+    private val custom: IosWorkerFactory? = null // e.g. IosWorkerFactoryGenerated()
+) : IosWorkerFactory {
+    override fun createWorker(workerClassName: String): IosWorker? {
+        custom?.createWorker(workerClassName)?.let { return it }
+        return when (workerClassName.substringAfterLast('.')) {
+            "IosBackgroundDownloadWorker" -> IosBackgroundDownloadWorker()
+            "IosBackgroundUploadWorker"   -> IosBackgroundUploadWorker()
             else -> {
-                // Try builtin workers
-                val builtinWorker = BuiltinWorkerRegistry.createWorker(workerClassName)
-                if (builtinWorker != null) {
-                    WorkerAdapter(builtinWorker)
-                } else {
-                    null
+                val builtin: Worker = HttpWorkerRegistry.createWorker(workerClassName)
+                    ?: BuiltinWorkerRegistry.createWorker(workerClassName)
+                    ?: return null
+                object : IosWorker {
+                    override suspend fun doWork(input: String?, env: WorkerEnvironment) =
+                        builtin.doWork(input, env)
                 }
             }
         }
-    }
-}
-
-// Adapter to wrap library Worker as IosWorker
-private class WorkerAdapter(private val worker: Worker) : IosWorker {
-    override suspend fun doWork(
-        input: String?,
-        env: dev.brewkits.kmpworkmanager.background.domain.WorkerEnvironment
-    ): dev.brewkits.kmpworkmanager.background.domain.WorkerResult {
-        return worker.doWork(input, env)
     }
 }
 ```
@@ -562,7 +561,7 @@ Register the HTTP workers with `HttpWorkerRegistry` (see "Quick Start" above).
 ```
 Error: Worker class not found: HttpRequestWorker
 ```
-**Solution**: Make sure you initialized with `BuiltinWorkerRegistry` or `CompositeWorkerFactory`.
+**Solution**: Ensure your `AndroidWorkerFactory` / `IosWorkerFactory` delegates to `HttpWorkerRegistry` (for HTTP workers) and `BuiltinWorkerRegistry` (for `FileCompressionWorker`) as shown in Quick Start above.
 
 ### Network error
 ```
