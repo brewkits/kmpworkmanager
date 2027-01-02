@@ -127,7 +127,7 @@ export default defineConfig({
           { text: 'System Architecture', link: '/guide/ARCHITECTURE' },
           { text: 'SRE Troubleshooting Runbook', link: '/guide/SRE_RUNBOOK' },
           { text: 'Troubleshooting FAQ', link: '/guide/TROUBLESHOOTING' },
-          { text: 'Test Coverage (1,673 Tests)', link: '/guide/COVERAGE' },
+          { text: 'Test Coverage (1,676 Tests)', link: '/guide/COVERAGE' },
           { text: 'Performance Notes', link: '/guide/PERFORMANCE' },
           { text: 'Mutation Testing Notes', link: '/guide/MUTATION-TESTING' },
           { text: 'Roadmap', link: '/guide/ROADMAP' },

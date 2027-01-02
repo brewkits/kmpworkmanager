@@ -66,7 +66,7 @@
     <text x="87" y="54" text-anchor="middle" fill="#A78BFA">Optional Ktor 3 HTTP</text>
 
     <rect x="182" y="36" width="178" height="28" rx="8" fill="#131829" stroke="#334155" />
-    <text x="271" y="54" text-anchor="middle" fill="#34D399">1,673 Automated Tests</text>
+    <text x="271" y="54" text-anchor="middle" fill="#34D399">1,676 Automated Tests</text>
   </g>
 
   <!-- Right Panel: Live Chain Recovery Schematic -->

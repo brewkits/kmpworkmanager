@@ -64,7 +64,7 @@
 
     <rect x="864" y="0" width="272" height="132" rx="16" fill="#111728" stroke="#1E293B" stroke-width="1.5" />
     <text x="886" y="38" fill="#F472B6" font-family="'JetBrains Mono', 'SF Mono', Menlo, monospace" font-size="13" font-weight="700">PRODUCTION READY</text>
-    <text x="886" y="70" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="20" font-weight="700">1,673 Automated Tests</text>
+    <text x="886" y="70" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="20" font-weight="700">1,676 Automated Tests</text>
     <text x="886" y="98" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="14">KSP codegen + FakeScheduler kit</text>
   </g>
 
