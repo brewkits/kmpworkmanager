@@ -497,7 +497,14 @@ constructor(
         chainDefinitionStore.loadChainDefinition(id)
 
     /** See [ChainLocks]. */
-    internal fun chainLock(id: String) = ChainLocks.of("${baseDir.path} $id")
+    internal fun chainLock(id: String) = ChainLocks.of(chainKey(id))
+
+    internal fun chainGeneration(id: String) = ChainLocks.generation(chainKey(id))
+
+    /** Called before the chain with [id] is replaced, cancelled or started anew. */
+    internal fun newChainGeneration(id: String) = ChainLocks.newGeneration(chainKey(id))
+
+    private fun chainKey(id: String) = "${baseDir.path} $id"
 
     internal suspend fun appendToChainDefinition(id: String, steps: List<List<TaskRequest>>): AppendResult =
         chainDefinitionStore.appendToChainDefinition(id, steps)

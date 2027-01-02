@@ -49,8 +49,8 @@ features:
     link: /guide/THREAT_MODEL
     linkText: Threat Model
   - icon: 🧪
-    title: 1,720 Automated Tests + Test Kit
-    details: Verified across 8 source sets (including 737 iOS Simulator tests and Android API 28–35 emulators), plus dev.brewkits:kmpworker-testing with FakeBackgroundTaskScheduler for instant unit tests.
+    title: 1,724 Automated Tests + Test Kit
+    details: Verified across 8 source sets (including 741 iOS Simulator tests and Android API 28–35 emulators), plus dev.brewkits:kmpworker-testing with FakeBackgroundTaskScheduler for instant unit tests.
     link: /guide/COVERAGE
     linkText: Coverage Report
 ---

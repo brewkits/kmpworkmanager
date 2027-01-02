@@ -302,12 +302,15 @@ class V360AppendPolicyIosTest {
         withTimeout(60_000) {
             repeat(60) { round ->
                 val id = "r$round"
+                ran.clear()
                 append("Old", id)
                 val run = launch(Dispatchers.Default) { executor.executeChainsInBatch(maxChains = 1) }
                 delay((round % 7).toLong())
                 if (round % 2 == 0) {
                     scheduler.beginWith(task("New")).withId(id, ExistingPolicy.REPLACE).enqueue()
-                    assertEquals(listOf("New").takeIf { storage.chainExists(id) } ?: emptyList(), stepsOf(id))
+                    // The run beside us may have finished the new chain already.
+                    val left = stepsOf(id)
+                    assertTrue(left.isEmpty() || left == listOf("New"), "round $round: $left")
                 } else {
                     scheduler.cancel(id)
                     append("New", id)
@@ -316,6 +319,7 @@ class V360AppendPolicyIosTest {
                 run.join()
                 drain(executor)
                 assertFalse(storage.chainExists(id), "round $round")
+                assertEquals(1, ran.count { it == "New" }, "round $round: $ran")
             }
         }
     }

@@ -61,6 +61,11 @@ internal class ChainRun(
     private var steps: List<List<TaskRequest>> = emptyList()
     private val lock = storage.chainLock(chainId)
 
+    // REPLACE or cancel cannot stop a run that has not registered yet. Such a run must neither go on
+    // nor write or delete anything: what is on disk now belongs to another chain.
+    private val generation = storage.chainGeneration(chainId)
+    private val isReplaced get() = storage.chainGeneration(chainId) != generation
+
     // How the chain ended, for a timeout that fires while it does.
     private var ended: Result? = null
     private val startedAtMs = nowMs()
@@ -186,6 +191,7 @@ internal class ChainRun(
 
     /** Reads the definition again. Returns a result if the chain cannot go on. */
     private suspend fun reload(): Result? {
+        if (isReplaced) return replaced()
         val latest = storage.loadChainDefinition(chainId)
         if (latest != null) {
             steps = latest
@@ -233,6 +239,7 @@ internal class ChainRun(
     /** Ends the chain, or returns `null` if steps were appended since it was last read. */
     private suspend fun completed(): Result? = withContext(NonCancellable) {
         lock.withLock {
+            if (isReplaced) return@withContext replaced()
             when (storage.endChainDefinition(chainId, steps.size)) {
                 EndResult.GROWN -> return@withContext null
                 // Ending it now would lose what may have been appended.
@@ -316,7 +323,7 @@ internal class ChainRun(
     private suspend fun missedWindow(): Result {
         Logger.e(LogTags.CHAIN, "Chain $chainId is past the end of its window")
         discard()
-        storage.deleteTaskMetadata(chainId, periodic = false)
+        if (!isReplaced) storage.deleteTaskMetadata(chainId, periodic = false)
         TaskEventManager.emit(
             TaskCompletionEvent(
                 taskName = "Chain-$chainId",
@@ -346,7 +353,7 @@ internal class ChainRun(
         failedStep = progress.getNextStepIndex()
         // Under the lock: an append must see it.
         lock.withLock {
-            update { it.copy(isQuarantined = true, isRunning = false, lastError = error) }
+            updateLocked { it.copy(isQuarantined = true, isRunning = false, lastError = error) }
             storage.flushNow()
         }
         return Result(NextChainResult.FAILURE, runAgain = false)
@@ -356,6 +363,7 @@ internal class ChainRun(
 
     private suspend fun discardLocked() {
         isStarted = false
+        if (isReplaced) return
         storage.deleteChainDefinition(chainId)
         storage.deleteChainProgress(chainId)
     }
@@ -368,11 +376,19 @@ internal class ChainRun(
         storage.flushNow()
     }
 
+    /** The chain that this run was for is gone. If there is another, it goes back to the queue. */
+    private fun replaced(): Result {
+        Logger.w(LogTags.CHAIN, "Chain $chainId was replaced or cancelled while it ran")
+        return Result(NextChainResult.SKIPPED, runAgain = true)
+    }
+
     private suspend fun update(change: (ChainProgress) -> ChainProgress) = withContext(NonCancellable) {
-        mutex.withLock {
-            progress = change(progress)
-            storage.saveChainProgress(progress)
-        }
+        lock.withLock { updateLocked(change) }
+    }
+
+    private suspend fun updateLocked(change: (ChainProgress) -> ChainProgress) = mutex.withLock {
+        progress = change(progress)
+        if (!isReplaced) storage.saveChainProgress(progress)
     }
 
     /**

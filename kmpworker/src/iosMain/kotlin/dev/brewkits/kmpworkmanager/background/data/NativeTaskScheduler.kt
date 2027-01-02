@@ -1224,6 +1224,7 @@ public class NativeTaskScheduler(
                 keepChain(chainId)
                 return
             }
+            fileStorage.newChainGeneration(chainId)
             Logger.i(LogTags.CHAIN, "Chain $chainId exists, $policy policy - using atomic replace...")
             try {
                 fileStorage.replaceChainAtomic(chainId, steps)
@@ -1235,6 +1236,8 @@ public class NativeTaskScheduler(
                 throw e
             }
         }
+
+        fileStorage.newChainGeneration(chainId)
 
         // 1. Save the chain definition
         fileStorage.saveChainDefinition(chainId, steps)
@@ -1268,6 +1271,7 @@ public class NativeTaskScheduler(
         }
         if (!fileStorage.chainExists(chainId)) {
             // Nothing of an earlier chain with this id may count for the new one.
+            fileStorage.newChainGeneration(chainId)
             fileStorage.clearDeletedMarker(chainId)
             fileStorage.deleteChainProgress(chainId)
         }
@@ -1327,6 +1331,7 @@ public class NativeTaskScheduler(
      * which is waited for before anything new is enqueued.
      */
     private fun cancelChain(id: String) {
+        fileStorage.newChainGeneration(id)
         fileStorage.cancelChainDefinition(id)
         inBackground {
             ChainJobRegistry.cancel(id)
@@ -1407,6 +1412,7 @@ public class NativeTaskScheduler(
         ChainJobRegistry.cancel(chainId)
         fileStorage.chainLock(chainId).withLock {
             // The tombstone goes first, so that an executor racing us sees "cancelled" and not "no definition".
+            fileStorage.newChainGeneration(chainId)
             fileStorage.cancelChainDefinition(chainId)
             fileStorage.deleteChainProgress(chainId)
         }
