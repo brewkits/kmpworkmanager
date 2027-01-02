@@ -221,5 +221,4 @@ Use the appropriate one per platform.
 
 ---
 
-**Version:** 2.4.3
 **Feedback:** https://github.com/brewkits/kmpworkmanager/issues
