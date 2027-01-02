@@ -5,6 +5,14 @@ All notable changes to KMP WorkManager will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.4] - 2027-01-02
+
+### Fixed
+
+- Replacing a chain just as it starts to run no longer loses the new chain ([`21083e2`](https://github.com/brewkits/kmpworkmanager/commit/21083e26390eb96385d3f299b6de46d56fa2e378))
+- Cancelling a chain no longer deletes large inputs of a chain whose id starts the same ([`dd64eda`](https://github.com/brewkits/kmpworkmanager/commit/dd64eda0035211710ed7f6d1729789b53ed390ec))
+- Parse errors in logs and failure messages no longer quote task input or tokens ([`7efd559`](https://github.com/brewkits/kmpworkmanager/commit/7efd559c85311a9749df71b1e1515accf591653e))
+
 ## [3.5.3] - 2027-01-02
 
 ### Documentation

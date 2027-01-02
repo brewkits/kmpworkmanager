@@ -73,19 +73,19 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("dev.brewkits:kmpworkmanager:3.5.3")
-            implementation("dev.brewkits:kmpworker-annotations:3.5.3")
+            implementation("dev.brewkits:kmpworkmanager:3.5.4")
+            implementation("dev.brewkits:kmpworker-annotations:3.5.4")
         }
         commonTest.dependencies {
-            implementation("dev.brewkits:kmpworker-testing:3.5.3")
+            implementation("dev.brewkits:kmpworker-testing:3.5.4")
         }
     }
 }
 
 dependencies {
-    add("kspAndroid", "dev.brewkits:kmpworker-ksp:3.5.3")
-    add("kspIosArm64", "dev.brewkits:kmpworker-ksp:3.5.3")
-    add("kspIosSimulatorArm64", "dev.brewkits:kmpworker-ksp:3.5.3")
+    add("kspAndroid", "dev.brewkits:kmpworker-ksp:3.5.4")
+    add("kspIosArm64", "dev.brewkits:kmpworker-ksp:3.5.4")
+    add("kspIosSimulatorArm64", "dev.brewkits:kmpworker-ksp:3.5.4")
 }
 ```
 
