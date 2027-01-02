@@ -655,6 +655,6 @@ For questions or issues:
 
 ## License
 
-Copyright © 2026 Nguyễn Tuấn Việt at Brewkits
+Copyright © 2026 BrewKits
 
 Built with ❤️ for the KMP community
