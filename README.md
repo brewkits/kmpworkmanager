@@ -345,12 +345,12 @@ scheduler.cancelByTag("user-123")
 
 ## Testing
 
-**1,673 automated tests across 8 source sets** (zero `@Ignore`d suites; Kover line-coverage floors enforced in CI on JVM/Android, plus dedicated Kotlin/Native simulator suites for iOS persistence, CRC32 corruption recovery, and 100-step mid-chain kill/resume — see [`docs/COVERAGE.md`](docs/COVERAGE.md)):
+**1,676 automated tests across 8 source sets** (zero `@Ignore`d suites; Kover line-coverage floors enforced in CI on JVM/Android, plus dedicated Kotlin/Native simulator suites for iOS persistence, CRC32 corruption recovery, and 100-step mid-chain kill/resume — see [`docs/COVERAGE.md`](docs/COVERAGE.md)):
 
 | Source set | Tests | Environment |
 |---|---:|---|
 | `kmpworker` `commonTest` | 490 | All platforms |
-| `kmpworker` `iosTest` | 707 | iOS Simulator (`iOS 18.5` & `iOS 26.5` in CI) |
+| `kmpworker` `iosTest` | 710 | iOS Simulator (`iOS 18.5` & `iOS 26.5` in CI) |
 | `kmpworker` `androidUnitTest` | 213 | JVM (Robolectric) |
 | `kmpworker` `androidInstrumentedTest` | 76 *(67 assertions + 9 OEM diagnostics)* | Android Emulator (API 28, 30, 33, 35) & Firebase Test Lab |
 | `kmpworker-http` `commonTest` + `iosTest` | 144 *(129 + 15)* | All platforms + iOS Simulator |
