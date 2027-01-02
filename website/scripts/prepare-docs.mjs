@@ -29,6 +29,11 @@ function transformMarkdown(content, isReleaseNotes = false) {
     out = out.replace(/\]\(\.\.\/CHANGELOG\.md(#[^)]*)?\)/g, '](/changelog$1)');
     out = out.replace(/\]\(\.\.\/SECURITY\.md(#[^)]*)?\)/g, '](/guide/SECURITY$1)');
     out = out.replace(/\]\(\.\.\/README\.md(#[^)]*)?\)/g, '](/$1)');
+    // Design notes are not part of the site.
+    out = out.replace(
+      /\]\(\.\/(design\/[^)]*)\)/g,
+      '](https://github.com/brewkits/kmpworkmanager/blob/main/docs/$1)'
+    );
     out = out.replace(
       /\]\(\.\.\/(kmpworker[^)]*)\)/g,
       '](https://github.com/brewkits/kmpworkmanager/blob/main/$1)'

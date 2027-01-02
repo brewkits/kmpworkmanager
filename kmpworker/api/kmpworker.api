@@ -378,6 +378,7 @@ public final class dev/brewkits/kmpworkmanager/background/domain/ExecutionStatus
 }
 
 public final class dev/brewkits/kmpworkmanager/background/domain/ExistingPolicy : java/lang/Enum {
+	public static final field APPEND Ldev/brewkits/kmpworkmanager/background/domain/ExistingPolicy;
 	public static final field KEEP Ldev/brewkits/kmpworkmanager/background/domain/ExistingPolicy;
 	public static final field REPLACE Ldev/brewkits/kmpworkmanager/background/domain/ExistingPolicy;
 	public static final field UPDATE Ldev/brewkits/kmpworkmanager/background/domain/ExistingPolicy;

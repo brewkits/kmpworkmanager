@@ -2,11 +2,14 @@
 
 package dev.brewkits.kmpworkmanager.background.data.storage
 
+import dev.brewkits.kmpworkmanager.utils.messageWithoutInput
 import dev.brewkits.kmpworkmanager.background.data.decodeFromPathComponent
 import dev.brewkits.kmpworkmanager.background.data.encodeAsPathComponent
 import dev.brewkits.kmpworkmanager.background.domain.TaskRequest
 import dev.brewkits.kmpworkmanager.utils.LogTags
 import dev.brewkits.kmpworkmanager.utils.Logger
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.delay
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -42,6 +45,7 @@ import platform.Foundation.timeIntervalSince1970
  * chain resumes against a definition that no longer exists. Passed in rather than depending
  * on `ChainProgressStore` directly, so the two stores stay independent.
  */
+@Suppress("TooManyFunctions") // All that reads or changes a definition or its marker, under one lock.
 internal class ChainDefinitionStore(
     private val io: StorageFileIo,
     private val maintenance: StorageMaintenance,
@@ -64,6 +68,70 @@ internal class ChainDefinitionStore(
      */
     fun saveChainDefinition(id: String, steps: List<List<TaskRequest>>) {
         val chainFile = chainsDir().safeAppend("${id.encodeAsPathComponent()}.json")
+        val json = encodeChecked(id, steps)
+
+        io.coordinated(chainFile, write = true) { safeUrl ->
+            io.writeStringToFile(safeUrl, json)
+        }
+
+        Logger.d(LogTags.CHAIN, "Saved chain definition $id (${json.length} characters)")
+    }
+
+    /**
+     * Adds [steps] to the end of the chain, or saves them as a new one. Reading and writing are one step for
+     * other processes, and for [cancel], which cannot wait for a coroutine lock.
+     */
+    suspend fun appendToChainDefinition(id: String, steps: List<List<TaskRequest>>): AppendResult {
+        val chainFile = chainFile(id)
+        return io.coordinatedSuspend(chainFile, write = true) { safeUrl ->
+            synchronized(definitionLock) {
+                val isNew = !chainExists(id)
+                val saved = if (isNew) emptyList() else readSteps(id, safeUrl)
+                if (saved == null) return@synchronized AppendResult.UNREADABLE
+                io.writeStringToFile(safeUrl, encodeChecked(id, saved + steps))
+                if (isNew) AppendResult.CREATED else AppendResult.APPENDED
+            }
+        }
+    }
+
+    /**
+     * Deletes the definition of a chain that has run its [stepCount] steps, unless more were appended. One
+     * step for other processes too, so that no append falls between the check and the deletion.
+     */
+    suspend fun endChainDefinition(id: String, stepCount: Int): EndResult {
+        val chainFile = chainFile(id)
+        return io.coordinatedSuspend(chainFile, write = true) { safeUrl ->
+            synchronized(definitionLock) {
+                if (!chainExists(id)) return@synchronized EndResult.ENDED
+                val saved = readSteps(id, safeUrl) ?: return@synchronized EndResult.UNREADABLE
+                if (saved.size > stepCount) return@synchronized EndResult.GROWN
+                io.deleteFile(chainFile)
+                EndResult.ENDED
+            }
+        }
+    }
+
+    /** Deletes the definition and leaves the marker, so that no run of the chain starts anew. */
+    fun cancel(id: String) {
+        if (!chainExists(id)) return
+        // For an executor that is about to load the chain. Coordinated, so not under the lock.
+        markChainAsDeleted(id)
+        synchronized(definitionLock) { io.deleteFile(chainFile(id)) }
+    }
+
+    private fun chainFile(id: String) = chainsDir().safeAppend("${id.encodeAsPathComponent()}.json")
+
+    /** `null` if the definition cannot be read. It must then not be overwritten or deleted. */
+    @Suppress("TooGenericExceptionCaught") // Any decode failure.
+    private fun readSteps(id: String, url: NSURL): List<List<TaskRequest>>? = try {
+        io.readStringFromFile(url)?.let { persistenceJson.decodeFromString<List<List<TaskRequest>>>(it) }
+    } catch (e: Exception) {
+        Logger.e(LogTags.CHAIN, "Cannot read chain $id: ${e.messageWithoutInput()}")
+        null
+    }
+
+    /** The definition as it is written to disk. Refuses one over the size limit. */
+    private fun encodeChecked(id: String, steps: List<List<TaskRequest>>): String {
         val json = Json.encodeToString(steps)
 
         // Use actual UTF-8 byte count, not String.length (UTF-16 char count).
@@ -77,14 +145,8 @@ internal class ChainDefinitionStore(
             )
             error("Chain size exceeds limit")
         }
-
         maintenance.checkDiskSpace(sizeBytes)
-
-        io.coordinated(chainFile, write = true) { safeUrl ->
-            io.writeStringToFile(safeUrl, json)
-        }
-
-        Logger.d(LogTags.CHAIN, "Saved chain definition $id ($sizeBytes bytes)")
+        return json
     }
 
     /**
@@ -124,8 +186,7 @@ internal class ChainDefinitionStore(
                 Logger.e(
                     LogTags.CHAIN,
                     "🩹 Self-healing: Corrupt chain definition detected for $id. " +
-                        "Deleting corrupt file...",
-                    e
+                        "Deleting corrupt file... ${e.messageWithoutInput()}"
                 )
 
                 // Delete corrupt chain definition (file deletion is non-suspend, safe here)
@@ -268,3 +329,13 @@ internal class ChainDefinitionStore(
             .map { it.decodeFromPathComponent() }
 
 }
+
+internal enum class AppendResult { APPENDED, CREATED, UNREADABLE }
+
+internal enum class EndResult { ENDED, GROWN, UNREADABLE }
+
+/**
+ * For all instances: they share the files. Never make a coordinated file operation while holding it:
+ * [ChainDefinitionStore.appendToChainDefinition] takes it inside one.
+ */
+private val definitionLock = SynchronizedObject()

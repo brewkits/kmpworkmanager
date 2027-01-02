@@ -183,6 +183,14 @@ internal class ChainQueueRepository(
     }
 
     /**
+     * Unlike [isChainPending] this looks at the queue only: a run that is ending still counts as pending,
+     * and would not run what has just been appended.
+     */
+    suspend fun enqueueChainIfAbsent(chainId: String) = enqueueMutex.withLock {
+        if (chainId !in queue.getAllItems()) enqueueChainInternal(chainId)
+    }
+
+    /**
      * Internal enqueue without enqueueMutex — called from replaceChainAtomic (under queueMutex).
      *
      * The limit is checked against the disk, because other instances and processes use the same queue.
@@ -230,8 +238,10 @@ internal class ChainQueueRepository(
         var wake: ChainWake? = null
         for (chainId in queue.getAllItems()) {
             val saved = progress.loadChainProgress(chainId)
-            val constraints = definitions.loadChainDefinition(chainId)
-                ?.getOrNull(saved?.getNextStepIndex() ?: 0)?.map { it.constraints }.orEmpty()
+            // By the definition: the saved progress does not know of steps appended since.
+            val steps = definitions.loadChainDefinition(chainId).orEmpty()
+            val constraints = steps.withIndex().firstOrNull { saved?.isStepCompleted(it.index) != true }
+                ?.value?.map { it.constraints }.orEmpty()
             val needsNetwork = constraints.any { it?.requiresNetwork == true || it?.requiresUnmeteredNetwork == true }
             val next = ChainWake(
                 delayMs = ((saved?.retryAtMs ?: saved?.recheckAtMs ?: now) - now).coerceAtLeast(0),

@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -46,6 +48,8 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
     companion object {
         const val TAG_KMP_TASK = "kmp-worker-task"
         const val KEY_INPUT_JSON_FILE = "inputJsonFile"
+        private val chainMutex = Mutex()
+        private const val ENQUEUE_ID_LENGTH = 8
         // Retry ceiling stamped from Constraints.maxRetries and read back by BaseKmpWorker.
         // Absent → treated as -1 (uncapped). WorkManager has no native max-retry API.
         const val KEY_MAX_RETRIES = "maxRetries"
@@ -182,6 +186,10 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         false
     }
 
+    /** Whether [id] is the name of periodic work that goes on. */
+    private suspend fun hasPeriodicWork(id: String): Boolean =
+        workManager.getWorkInfosForUniqueWork(id).await().any { it.periodicityInfo != null && !it.state.isFinished }
+
     /** Not work that is running: that may be the worker which sets the alarm. */
     private suspend fun cancelWaitingWork(id: String) {
         val states = workManager.getWorkInfosForUniqueWork(id).await().map { it.state }
@@ -218,6 +226,11 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         tags: Set<String>,
         deadlineMs: Long?
     ): ScheduleResult {
+        // Before anything is touched: APPEND adds steps to a chain, and a task has none.
+        if (policy == ExistingPolicy.APPEND) {
+            Logger.e(LogTags.SCHEDULER, "Task '$id': ExistingPolicy.APPEND is for chains only, use enqueueChain")
+            return ScheduleResult.REJECTED_OS_POLICY
+        }
         // Carries the standalone task's tags/deadline down the same path chain steps use,
         // so `enqueue(tags = ...)` and `TaskRequest(tags = ...)` are stamped identically.
         val taskMeta = TaskRequest(
@@ -308,6 +321,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
             ExistingPolicy.KEEP -> ExistingWorkPolicy.KEEP
             ExistingPolicy.REPLACE,
             ExistingPolicy.UPDATE -> ExistingWorkPolicy.REPLACE  // UPDATE has no meaning for one-time tasks
+            ExistingPolicy.APPEND -> error("enqueue() refuses APPEND")
         }
 
         val wmConstraints = buildWorkManagerConstraints(constraints)
@@ -362,6 +376,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
             // Requires WorkManager 2.8+. Safe to use: minSdk for this lib is API 26 (WM 2.7 era)
             // but WM 2.8 is pulled transitively via androidx.work:work-runtime:2.8+.
             ExistingPolicy.UPDATE -> androidx.work.ExistingPeriodicWorkPolicy.UPDATE
+            ExistingPolicy.APPEND -> error("enqueue() refuses APPEND")
         }
 
         val wmConstraints = buildWorkManagerConstraints(constraints)
@@ -447,6 +462,7 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
             ExistingPolicy.KEEP -> ExistingWorkPolicy.KEEP
             ExistingPolicy.REPLACE,
             ExistingPolicy.UPDATE -> ExistingWorkPolicy.REPLACE
+            ExistingPolicy.APPEND -> error("enqueue() refuses APPEND")
         }
 
         val wmConstraints = buildWorkManagerConstraints(constraints) { builder ->
@@ -871,7 +887,13 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
     override fun beginWith(task: TaskRequest): TaskChain = TaskChain(this, listOf(task))
     override fun beginWith(tasks: List<TaskRequest>): TaskChain = TaskChain(this, tasks)
 
-    override suspend fun enqueueChain(chain: TaskChain, id: String?, policy: ExistingPolicy) {
+    // One chain at a time: after REPLACE the files of the old chain are deleted, which must not hit the
+    // steps that another call appends meanwhile.
+    override suspend fun enqueueChain(chain: TaskChain, id: String?, policy: ExistingPolicy) = chainMutex.withLock {
+        storeChain(chain, id, policy)
+    }
+
+    private suspend fun storeChain(chain: TaskChain, id: String?, policy: ExistingPolicy) {
         val steps = chain.getSteps()
         if (steps.isEmpty()) return
 
@@ -881,7 +903,14 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
             ExistingPolicy.REPLACE,
             ExistingPolicy.UPDATE -> ExistingWorkPolicy.REPLACE
             ExistingPolicy.KEEP -> ExistingWorkPolicy.KEEP
+            ExistingPolicy.APPEND -> ExistingWorkPolicy.APPEND_OR_REPLACE
         }
+        // Steps appended to periodic work would never run, because it never finishes.
+        check(policy != ExistingPolicy.APPEND || !hasPeriodicWork(chainId)) {
+            "Cannot append to '$chainId': it is a periodic task"
+        }
+        // Tells the overflow files of this call from those of the steps that it may be appended to.
+        val enqueueId = java.util.UUID.randomUUID().toString().take(ENQUEUE_ID_LENGTH)
 
         // Same KEEP pre-check as enqueue() — and it matters more here, because a chain builds
         // one request per step, so every step's overflow file for this chainId would be
@@ -900,17 +929,23 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         // native then()-chaining carries no chain metadata of its own (only a per-step tag).
         var continuation = workManager.beginUniqueWork(
             chainId, wmPolicy,
-            steps.first().mapIndexed { taskIndex, task -> createWorkRequest(task, chainId, 0, totalSteps, taskIndex) }
+            steps.first().mapIndexed { taskIndex, task ->
+                createWorkRequest(task, chainId, 0, totalSteps, taskIndex, enqueueId)
+            }
         )
         steps.drop(1).forEachIndexed { offset, step ->
             val stepIndex = offset + 1
             continuation = continuation.then(
                 step.mapIndexed { taskIndex, task ->
-                    createWorkRequest(task, chainId, stepIndex, totalSteps, taskIndex)
+                    createWorkRequest(task, chainId, stepIndex, totalSteps, taskIndex, enqueueId)
                 }
             )
         }
         check(continuation.enqueue().isStored(chainId)) { "WorkManager could not store chain '$chainId'" }
+        // The files of the chain that was replaced. Only now: if storing fails, that chain is still there.
+        if (wmPolicy == ExistingWorkPolicy.REPLACE) {
+            OverflowFileRegistry.consumeAndDeleteForChain(context, chainId, keepEnqueueId = enqueueId)
+        }
     }
 
     @OptIn(AndroidOnly::class)
@@ -919,17 +954,18 @@ open class NativeTaskScheduler(private val context: Context) : BackgroundTaskSch
         chainId: String? = null,
         stepIndex: Int? = null,
         totalSteps: Int? = null,
-        taskIndex: Int = 0
+        taskIndex: Int = 0,
+        enqueueId: String? = null
     ): OneTimeWorkRequest {
         val wmConstraints = buildWorkManagerConstraints(task.constraints ?: Constraints())
-        // A stable, derivable key (chainId#stepIndex#taskIndex) instead of a random UUID —
+        // A stable, derivable key (chainId#enqueueId#stepIndex#taskIndex) instead of a random UUID —
         // needed so a large-input step's overflow file (see buildWorkData/OverflowFileRegistry)
         // can actually be found and deleted when the chain is cancelled by chainId before this
         // step ever runs. A random UUID discarded right after this call can never be looked up
         // again, so the overflow file (and its registry entry) leaked forever. See
         // OverflowFileRegistry.consumeAndDeleteForChain.
         val overflowKey = if (chainId != null) {
-            OverflowFileRegistry.chainStepKey(chainId, stepIndex ?: 0, taskIndex)
+            OverflowFileRegistry.chainStepKey(chainId, stepIndex ?: 0, taskIndex, enqueueId)
         } else {
             java.util.UUID.randomUUID().toString()
         }

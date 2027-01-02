@@ -68,6 +68,7 @@ final enum class dev.brewkits.kmpworkmanager.background.domain/ExecutionStatus :
 }
 
 final enum class dev.brewkits.kmpworkmanager.background.domain/ExistingPolicy : kotlin/Enum<dev.brewkits.kmpworkmanager.background.domain/ExistingPolicy> { // dev.brewkits.kmpworkmanager.background.domain/ExistingPolicy|null[0]
+    enum entry APPEND // dev.brewkits.kmpworkmanager.background.domain/ExistingPolicy.APPEND|null[0]
     enum entry KEEP // dev.brewkits.kmpworkmanager.background.domain/ExistingPolicy.KEEP|null[0]
     enum entry REPLACE // dev.brewkits.kmpworkmanager.background.domain/ExistingPolicy.REPLACE|null[0]
     enum entry UPDATE // dev.brewkits.kmpworkmanager.background.domain/ExistingPolicy.UPDATE|null[0]

@@ -91,6 +91,8 @@ class FakeBackgroundTaskScheduler(
     ): ScheduleResult {
         val task = EnqueuedTask(id, trigger, workerClassName, constraints, inputJson, policy, tags, deadlineMs)
         enqueuedTasks += task
+        // As on both platforms: APPEND is for chains.
+        if (policy == ExistingPolicy.APPEND) return ScheduleResult.REJECTED_OS_POLICY
         if (defaultResult == ScheduleResult.ACCEPTED) {
             pendingTasks.update { if (policy == ExistingPolicy.KEEP && id in it) it else it + (id to task) }
         }

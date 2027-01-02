@@ -88,9 +88,13 @@ class ParallelHttpDownloadWorker(
         val config = try {
             HttpWorkerJson.decodeFromString<ParallelHttpDownloadConfig>(input)
         } catch (e: kotlinx.serialization.SerializationException) {
-            return WorkerResult.Failure("Invalid ParallelHttpDownloadConfig JSON: ${e.message}")
+            return WorkerResult.Failure(
+                "Invalid ParallelHttpDownloadConfig JSON: ${e.message?.substringBefore("JSON input:")?.trim()}"
+            )
         } catch (e: IllegalArgumentException) {
-            return WorkerResult.Failure("Invalid ParallelHttpDownloadConfig: ${e.message}")
+            return WorkerResult.Failure(
+                "Invalid ParallelHttpDownloadConfig: ${e.message?.substringBefore("JSON input:")?.trim()}"
+            )
         }
 
         if (!SecurityValidator.validateURL(config.url)) {

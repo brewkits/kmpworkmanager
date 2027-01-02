@@ -159,6 +159,13 @@ fun DemoScenariosScreen(scheduler: BackgroundTaskScheduler) {
                 }
             }
 
+            Release360Demos(
+                scheduler = scheduler,
+                enabled = !isScheduling,
+                run = { name, action -> runTask(name, action) },
+                notify = { snackbarHostState.showSnackbar(message = it, duration = SnackbarDuration.Short) }
+            )
+
             // Basic Tasks Section
             DemoSection(
                 title = "Basic Tasks",
@@ -1546,7 +1553,7 @@ fun DemoScenariosScreen(scheduler: BackgroundTaskScheduler) {
 }
 
 @Composable
-private fun DemoSection(
+internal fun DemoSection(
     title: String,
     icon: ImageVector,
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
@@ -1588,7 +1595,7 @@ private fun DemoSection(
 }
 
 @Composable
-private fun DemoCard(
+internal fun DemoCard(
     title: String,
     description: String,
     icon: ImageVector,

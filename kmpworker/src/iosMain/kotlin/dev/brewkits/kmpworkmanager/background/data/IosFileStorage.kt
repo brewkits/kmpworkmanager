@@ -1,5 +1,7 @@
 package dev.brewkits.kmpworkmanager.background.data
 
+import dev.brewkits.kmpworkmanager.background.data.storage.AppendResult
+import dev.brewkits.kmpworkmanager.background.data.storage.EndResult
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainDefinitionStore
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainQueueRepository
 import dev.brewkits.kmpworkmanager.background.data.storage.ChainWake
@@ -412,6 +414,8 @@ constructor(
     /** Enqueue a chain ID (thread-safe, atomic against the queue-size cap). */
     suspend fun enqueueChain(chainId: String) = chainQueue.enqueueChain(chainId)
 
+    internal suspend fun enqueueChainIfAbsent(chainId: String) = chainQueue.enqueueChainIfAbsent(chainId)
+
 
     /** Dequeue the next chain ID, or null when the queue is empty. */
     suspend fun dequeueChain(): String? = chainQueue.dequeueChain()
@@ -491,6 +495,25 @@ constructor(
      */
     suspend fun loadChainDefinition(id: String): List<List<TaskRequest>>? =
         chainDefinitionStore.loadChainDefinition(id)
+
+    /** See [ChainLocks]. */
+    internal fun chainLock(id: String) = ChainLocks.of(chainKey(id))
+
+    internal fun chainGeneration(id: String) = ChainLocks.generation(chainKey(id))
+
+    /** Called before the chain with [id] is replaced, cancelled or started anew. */
+    internal fun newChainGeneration(id: String) = ChainLocks.newGeneration(chainKey(id))
+
+    private fun chainKey(id: String) = "${baseDir.path} $id"
+
+    internal suspend fun appendToChainDefinition(id: String, steps: List<List<TaskRequest>>): AppendResult =
+        chainDefinitionStore.appendToChainDefinition(id, steps)
+
+    internal suspend fun endChainDefinition(id: String, stepCount: Int): EndResult =
+        chainDefinitionStore.endChainDefinition(id, stepCount)
+
+    /** Deletes the definition of a cancelled chain and marks it as deleted. */
+    internal fun cancelChainDefinition(id: String) = chainDefinitionStore.cancel(id)
 
     /** Delete a chain definition. */
     fun deleteChainDefinition(id: String) = chainDefinitionStore.deleteChainDefinition(id)

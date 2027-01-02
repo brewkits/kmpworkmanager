@@ -301,7 +301,7 @@ The HTTP workers refuse private and cloud-metadata addresses, also after a redir
   </picture>
 </div>
 
-More in [Architecture](docs/ARCHITECTURE.md). **1,676 automated tests** cover both platforms, including 710 on the iOS Simulator. CI runs them on iOS 18.5 and 26.5 and on Android API 28, 30, 33 and 35. What is and is not measured is in [Test Coverage](docs/COVERAGE.md).
+More in [Architecture](docs/ARCHITECTURE.md). **1,724 automated tests** cover both platforms, including 741 on the iOS Simulator. CI runs them on iOS 18.5 and 26.5 and on Android API 28, 30, 33 and 35. What is and is not measured is in [Test Coverage](docs/COVERAGE.md).
 
 ## Documentation
 

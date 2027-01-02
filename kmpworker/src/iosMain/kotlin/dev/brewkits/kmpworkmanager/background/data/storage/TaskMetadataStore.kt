@@ -2,6 +2,7 @@
 
 package dev.brewkits.kmpworkmanager.background.data.storage
 
+import dev.brewkits.kmpworkmanager.utils.messageWithoutInput
 import dev.brewkits.kmpworkmanager.background.data.DynamicTaskDispatcher
 import dev.brewkits.kmpworkmanager.background.data.decodeFromPathComponent
 import dev.brewkits.kmpworkmanager.background.data.encodeAsPathComponent
@@ -91,8 +92,7 @@ internal class TaskMetadataStore(
                 Logger.e(
                     LogTags.SCHEDULER,
                     "🩹 Self-healing: Corrupt $metadataType metadata detected for $id. " +
-                        "Deleting corrupt file...",
-                    e
+                        "Deleting corrupt file... ${e.messageWithoutInput()}"
                 )
 
                 // Delete corrupt metadata file

@@ -2,6 +2,7 @@ package dev.brewkits.kmpworkmanager.background.data
 
 import dev.brewkits.kmpworkmanager.KmpWorkManagerRuntime
 import dev.brewkits.kmpworkmanager.background.data.ChainExecutor.NextChainResult
+import dev.brewkits.kmpworkmanager.background.data.storage.EndResult
 import dev.brewkits.kmpworkmanager.background.domain.ChainInputMerger
 import dev.brewkits.kmpworkmanager.background.domain.ExecutionRecord
 import dev.brewkits.kmpworkmanager.background.domain.ExecutionStatus
@@ -56,7 +57,17 @@ internal class ChainRun(
     private var crashesBefore = 0
     private var isStarted = false
 
+    // Read again before each step, because steps may be appended while the chain runs.
     private var steps: List<List<TaskRequest>> = emptyList()
+    private val lock = storage.chainLock(chainId)
+
+    // REPLACE or cancel cannot stop a run that has not registered yet. Such a run must neither go on
+    // nor write or delete anything: what is on disk now belongs to another chain.
+    private val generation = storage.chainGeneration(chainId)
+    private val isReplaced get() = storage.chainGeneration(chainId) != generation
+
+    // How the chain ended, for a timeout that fires while it does.
+    private var ended: Result? = null
     private val startedAtMs = nowMs()
     private val started = TimeSource.Monotonic.markNow()
 
@@ -116,6 +127,7 @@ internal class ChainRun(
             Logger.d(LogTags.CHAIN, "Chain $chainId waits another ${retryAt - startedAtMs} ms before its retry")
             return Result(NextChainResult.SKIPPED, runAgain = true)
         }
+        adoptGrowth()
         return doubtfulTask(saved)?.let { quarantine(it) }
     }
 
@@ -146,20 +158,58 @@ internal class ChainRun(
         if (progress.hasExceededRetries()) return abandon(progress.lastError ?: "Max retries exceeded")
 
         Logger.i(LogTags.CHAIN, "Running chain $chainId, ${progress.completedSteps.size}/${steps.size} steps done")
-        return withTimeoutOrNull(chainTimeoutMs) { runSteps() } ?: timedOut()
+        return withTimeoutOrNull(chainTimeoutMs) { runSteps() } ?: ended ?: timedOut()
     }
 
     private suspend fun runSteps(): Result {
-        for ((index, tasks) in steps.withIndex()) {
-            if (progress.isStepCompleted(index)) continue
-            Logger.i(LogTags.CHAIN, "Chain $chainId: step ${index + 1}/${steps.size}, ${tasks.size} task(s)")
-            val attempts = runStep(index, tasks)
-            val results = attempts.map { (it as? TaskAttempt.Ran)?.result }
-            results.firstOrNull { it != null && it !is WorkerResult.Success }?.let { return failed(index, results, it) }
-            attempts.firstNotNullOfOrNull { it as? TaskAttempt.Deferred }?.let { return deferred(tasks, it.reason) }
-            update { it.withCompletedStep(index).copy(stepOutput = it.mergedTaskOutputs(), taskOutputs = emptyMap()) }
+        var index = 0
+        while (true) {
+            reload()?.let { return it }
+            if (index >= steps.size) {
+                completed()?.let { return it }
+                continue // Steps were appended just now.
+            }
+            if (!progress.isStepCompleted(index)) {
+                val tasks = steps[index]
+                Logger.i(LogTags.CHAIN, "Chain $chainId: step ${index + 1}/${steps.size}, ${tasks.size} task(s)")
+                val attempts = runStep(index, tasks)
+                val results = attempts.map { (it as? TaskAttempt.Ran)?.result }
+                results.firstOrNull { it != null && it !is WorkerResult.Success }
+                    ?.let { return failed(index, results, it) }
+                attempts.firstNotNullOfOrNull { it as? TaskAttempt.Deferred }
+                    ?.let { return deferred(tasks, it.reason) }
+                completeStep(index)
+            }
+            index++
         }
-        return completed()
+    }
+
+    /** The next step has the whole retry budget, as each WorkManager request has on Android. */
+    private suspend fun completeStep(index: Int) = update {
+        it.withCompletedStep(index).copy(stepOutput = it.mergedTaskOutputs(), taskOutputs = emptyMap(), retryCount = 0)
+    }
+
+    /** Reads the definition again. Returns a result if the chain cannot go on. */
+    private suspend fun reload(): Result? {
+        if (isReplaced) return replaced()
+        val latest = storage.loadChainDefinition(chainId)
+        if (latest != null) {
+            steps = latest
+            adoptGrowth()
+            return null
+        }
+        val isThere = storage.chainExists(chainId)
+        Logger.w(LogTags.CHAIN, "Chain $chainId ${if (isThere) "cannot be read now" else "was cancelled"}")
+        return Result(NextChainResult.SKIPPED, runAgain = isThere)
+    }
+
+    /**
+     * The progress knows the chain as it was. Without the new number of steps the check for tasks that
+     * must not run twice would pass over the appended ones.
+     */
+    private suspend fun adoptGrowth() {
+        if (steps.size <= progress.totalSteps) return
+        update { it.copy(totalSteps = steps.size, maxRetries = maxOf(it.maxRetries, attemptBudget())) }
     }
 
     /** Runs the tasks of a step at the same time, except those that succeeded in an earlier attempt. */
@@ -186,8 +236,20 @@ internal class ChainRun(
         }
     }
 
-    private suspend fun completed(): Result = withContext(NonCancellable) {
-        discard()
+    /** Ends the chain, or returns `null` if steps were appended since it was last read. */
+    private suspend fun completed(): Result? = withContext(NonCancellable) {
+        lock.withLock {
+            if (isReplaced) return@withContext replaced()
+            when (storage.endChainDefinition(chainId, steps.size)) {
+                EndResult.GROWN -> return@withContext null
+                // Ending it now would lose what may have been appended.
+                EndResult.UNREADABLE -> return@withContext Result(NextChainResult.SKIPPED, runAgain = true)
+                EndResult.ENDED -> {
+                    isStarted = false
+                    storage.deleteChainProgress(chainId)
+                }
+            }
+        }
         Logger.i(LogTags.CHAIN, "Chain $chainId completed all ${steps.size} steps")
         KmpWorkManagerRuntime.notifyChainCompleted(
             TelemetryHook.ChainCompletedEvent(
@@ -198,7 +260,7 @@ internal class ChainRun(
             )
         )
         status = ExecutionStatus.SUCCESS
-        Result(NextChainResult.SUCCESS, runAgain = false)
+        Result(NextChainResult.SUCCESS, runAgain = false).also { ended = it }
     }
 
     private suspend fun failed(step: Int, results: List<WorkerResult?>, first: WorkerResult): Result {
@@ -226,7 +288,7 @@ internal class ChainRun(
                 Logger.w(LogTags.CHAIN, "Chain $chainId failed at step ${step + 1}, attempt $attempt: $message")
             }
             notifyFailed(willRetry = !isOver)
-            Result(NextChainResult.FAILURE, runAgain = !isOver)
+            Result(NextChainResult.FAILURE, runAgain = !isOver).also { ended = it }
         }
     }
 
@@ -261,7 +323,7 @@ internal class ChainRun(
     private suspend fun missedWindow(): Result {
         Logger.e(LogTags.CHAIN, "Chain $chainId is past the end of its window")
         discard()
-        storage.deleteTaskMetadata(chainId, periodic = false)
+        if (!isReplaced) storage.deleteTaskMetadata(chainId, periodic = false)
         TaskEventManager.emit(
             TaskCompletionEvent(
                 taskName = "Chain-$chainId",
@@ -289,13 +351,19 @@ internal class ChainRun(
         Logger.e(LogTags.CHAIN, "Chain $chainId $error")
         status = ExecutionStatus.ABANDONED
         failedStep = progress.getNextStepIndex()
-        update { it.copy(isQuarantined = true, isRunning = false, lastError = error) }
-        storage.flushNow()
+        // Under the lock: an append must see it.
+        lock.withLock {
+            updateLocked { it.copy(isQuarantined = true, isRunning = false, lastError = error) }
+            storage.flushNow()
+        }
         return Result(NextChainResult.FAILURE, runAgain = false)
     }
 
-    private suspend fun discard() = withContext(NonCancellable) {
+    private suspend fun discard() = withContext(NonCancellable) { lock.withLock { discardLocked() } }
+
+    private suspend fun discardLocked() {
         isStarted = false
+        if (isReplaced) return
         storage.deleteChainDefinition(chainId)
         storage.deleteChainProgress(chainId)
     }
@@ -308,11 +376,19 @@ internal class ChainRun(
         storage.flushNow()
     }
 
+    /** The chain that this run was for is gone. If there is another, it goes back to the queue. */
+    private fun replaced(): Result {
+        Logger.w(LogTags.CHAIN, "Chain $chainId was replaced or cancelled while it ran")
+        return Result(NextChainResult.SKIPPED, runAgain = true)
+    }
+
     private suspend fun update(change: (ChainProgress) -> ChainProgress) = withContext(NonCancellable) {
-        mutex.withLock {
-            progress = change(progress)
-            storage.saveChainProgress(progress)
-        }
+        lock.withLock { updateLocked(change) }
+    }
+
+    private suspend fun updateLocked(change: (ChainProgress) -> ChainProgress) = mutex.withLock {
+        progress = change(progress)
+        if (!isReplaced) storage.saveChainProgress(progress)
     }
 
     /**

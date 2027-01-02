@@ -24,6 +24,11 @@ class IosWorkerFactory : IosWorkerFactory {
             dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.BATCH_UPLOAD_WORKER -> BatchUploadWorker()
             dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.ANALYTICS_WORKER -> AnalyticsWorker()
 
+            dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.OUTBOX_WORKER ->
+                WorkerAdapter(dev.brewkits.kmpworkmanager.sample.background.OutboxWorker())
+            dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.FLAKY_ONCE_WORKER ->
+                WorkerAdapter(dev.brewkits.kmpworkmanager.sample.background.FlakyOnceWorker())
+
             // Lives in the core module's iosMain, so neither registry can create it.
             dev.brewkits.kmpworkmanager.sample.background.WorkerTypes.IOS_BACKGROUND_DOWNLOAD_WORKER ->
                 WorkerAdapter(dev.brewkits.kmpworkmanager.workers.builtins.IosBackgroundDownloadWorker())
